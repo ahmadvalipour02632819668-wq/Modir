@@ -58,7 +58,7 @@ window.supabase = window.supabase || {
   }
 };
 </script>
-<link rel="stylesheet" href="./app.css?v=3" onerror="this.onerror=null;this.href='https://cdn.jsdelivr.net/gh/ahmadvalipour02632819668-wq/Modir@06719ab2f6d9d1f3a0e65d2e998e33ebfd662f2b/app.css'">
+<link rel="stylesheet" href="./app.css?v=3" onerror="this.onerror=null;this.href='https://cdn.jsdelivr.net/gh/ahmadvalipour02632819668-wq/Modir@1c726fbd3b75238c0fc3ac9aafacef8ba36b3a46/app.css'">
 </head>
 <body>
 <div id="app"></div>
@@ -130,61 +130,57 @@ window.supabase = window.supabase || {
     app.innerHTML = '<div style="direction:rtl;text-align:center;margin:12vh auto;padding:24px;max-width:560px;background:#fff;border-radius:18px;color:#23264a"><h2>بارگذاری برنامه متوقف شد</h2><p>دریافت فایل پس از چند تلاش ناموفق بود:</p><code style="direction:ltr;display:block;overflow-wrap:anywhere">' + file + '</code><p style="font-size:12px;color:#666">اتصال شبکه یا سرور فایل ممکن است موقتاً پاسخ نداده باشد.</p><button onclick="location.reload()" style="margin-top:18px;padding:10px 20px;border:0;border-radius:10px;background:#2d3463;color:white">بارگذاری مجدد</button></div>';
   }
 
-  // Try the site's own asset path first, then a pinned jsDelivr mirror.
-  // This keeps startup working when an ISP has an unreliable route to GitHub Pages.
-  var mirrorBase = 'https://cdn.jsdelivr.net/gh/ahmadvalipour02632819668-wq/Modir@06719ab2f6d9d1f3a0e65d2e998e33ebfd662f2b/';
-  function loadScript(index, attempt) {
-    if (index >= files.length) return;
-    var file = files[index];
-    var relativePath = file.replace(/^\.\//, '').split('?')[0];
-    var useMirror = attempt >= 2;
-    var source = useMirror
-      ? mirrorBase + relativePath
-      : file + (file.indexOf('?') === -1 ? '?' : '&') + 'boot_attempt=' + attempt;
+  // Load the application bundles concurrently while preserving execution order.
+  // Each bundle gets one short same-origin attempt and one pinned CDN fallback.
+  // This avoids multiplying network timeouts across the entire bundle list.
+  var mirrorBase = 'https://cdn.jsdelivr.net/gh/ahmadvalipour02632819668-wq/Modir@1c726fbd3b75238c0fc3ac9aafacef8ba36b3a46/';
+  var failed = false;
+  var scripts = [];
+  function showBootFailure(file) {
+    if (failed) return;
+    failed = true;
+    scripts.forEach(function (item) { if (!item.dataset.loaded) item.remove(); });
+    var app = document.getElementById('app');
+    if (!app) return;
+    app.innerHTML = '<div style="direction:rtl;text-align:center;margin:12vh auto;padding:24px;max-width:560px;background:#fff;border-radius:18px;color:#23264a"><h2>بارگذاری برنامه متوقف شد</h2><p>دریافت فایل پس از دو مسیر ناموفق بود:</p><code style="direction:ltr;display:block;overflow-wrap:anywhere">' + file + '</code><p style="font-size:12px;color:#666">اتصال به سرور فایل یا مسیر شبکه پاسخ نداده است.</p><button onclick="location.reload()" style="margin-top:18px;padding:10px 20px;border:0;border-radius:10px;background:#2d3463;color:white">بارگذاری مجدد</button></div>';
+  }
+  files.forEach(function (file) {
+    var relativePath = file.replace(/^\\.\\//, '').split('?')[0];
     var script = document.createElement('script');
-    var settled = false;
-    var retryDelays = [1500, 4000, 8000];
-    var timeoutId = window.setTimeout(function () {
-      if (!cleanup()) return;
-      script.remove();
-      retryOrStop();
-    }, 12000);
-
-    function cleanup() {
-      if (settled) return false;
-      settled = true;
-      window.clearTimeout(timeoutId);
+    scripts.push(script);
+    script.async = false;
+    var attempt = 0;
+    var timeoutId = null;
+    function clearAttempt() {
+      if (timeoutId !== null) window.clearTimeout(timeoutId);
+      timeoutId = null;
       script.onload = null;
       script.onerror = null;
-      return true;
     }
-
-    function retryOrStop() {
-      if (attempt < 3) {
-        window.setTimeout(function () {
-          loadScript(index, attempt + 1);
-        }, retryDelays[Math.min(attempt, retryDelays.length - 1)]);
-      } else {
-        showBootFailure(relativePath + (useMirror ? ' (CDN mirror)' : ''));
-      }
+    function tryLoad() {
+      if (failed) return;
+      clearAttempt();
+      var source = attempt === 0
+        ? file + (file.indexOf('?') === -1 ? '?' : '&') + 'boot_attempt=1'
+        : mirrorBase + relativePath;
+      script.onload = function () {
+        clearAttempt();
+        script.dataset.loaded = '1';
+      };
+      script.onerror = function () {
+        clearAttempt();
+        if (attempt === 0) { attempt = 1; tryLoad(); }
+        else showBootFailure(relativePath + ' (same-origin + CDN)');
+      };
+      script.src = source;
+      timeoutId = window.setTimeout(function () {
+        if (attempt === 0) { attempt = 1; tryLoad(); }
+        else showBootFailure(relativePath + ' (timeout: same-origin + CDN)');
+      }, 8000);
     }
-
-    function fail() {
-      if (!cleanup()) return;
-      script.remove();
-      retryOrStop();
-    }
-
-    script.async = false;
-    script.onload = function () {
-      if (!cleanup()) return;
-      loadScript(index + 1, 0);
-    };
-    script.onerror = fail;
-    script.src = source;
+    tryLoad();
     document.body.appendChild(script);
-  }
-  loadScript(0, 0);
+  });
 })();
 </script>
 </body>
