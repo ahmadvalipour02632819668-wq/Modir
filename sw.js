@@ -1,4 +1,4 @@
-const STATIC_CACHE = 'resident-manager-static-v3';
+const STATIC_CACHE = 'resident-manager-static-v4';
 const STATIC_PREFIX = 'resident-manager-static-';
 
 self.addEventListener('install', event => {
