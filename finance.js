@@ -246,14 +246,11 @@ function reportCreditOffsets(row, sharedItems) {
   // A negative previous balance is a carried-forward credit. Allocate it
   // against this month's obligations in the same FIFO order as the ledger.
   let credit = Math.max(0, -(Number(row?.prev_debt) || 0));
-  const shared = sharedItems || [];
   const offsets = {};
   for (const category of ['charge', 'water', 'gas', 'repair', 'parking']) {
-    const base = Math.max(0, Number(row?.[category]) || 0);
-    const sharedDue = shared
-      .filter(item => String(item.cat || '') === category)
-      .reduce((total, item) => total + Math.max(0, Number(item.amount) || 0), 0);
-    const due = base + sharedDue;
+    // Shared one-off expenses remain separately payable; carry-forward credit
+    // offsets the recurring report categories only.
+    const due = Math.max(0, Number(row?.[category]) || 0);
     offsets[category] = Math.min(due, credit);
     credit -= offsets[category];
   }
