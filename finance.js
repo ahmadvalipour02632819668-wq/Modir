@@ -287,10 +287,13 @@ function reportPaymentStatus(baseAmount, category, sharedItems, transactions, ro
     return sumPaid(t => String(t.category || '') === 'expense:' + item.id) + credit >= due;
   });
   const effectiveDue = effectiveBaseDue + sharedDue;
+  // A non-positive account-wide balance means all current and carried obligations
+  // are covered by payments/credit, regardless of which category is displayed.
+  const accountSettled = Number(row?.remaining) <= 0;
   return {
     amount, paid,
-    complete: baseComplete && sharedComplete,
-    partial: !baseComplete && (basePaid + baseCredit) > 0 && (basePaid + baseCredit) < base
+    complete: accountSettled || (baseComplete && sharedComplete),
+    partial: !accountSettled && !baseComplete && (basePaid + baseCredit) > 0 && (basePaid + baseCredit) < base
   };
 }
 
