@@ -242,9 +242,9 @@ function txModal(t, units) {
     }catch(e){showErr(e);}
   });
 }
-function reportCreditOffsets(row, sharedItems) {
+function reportCreditOffsets(row) {
   // A negative previous balance is a carried-forward credit. Allocate it
-  // against this month's obligations in the same FIFO order as the ledger.
+  // against recurring report categories in priority order.
   let credit = Math.max(0, -(Number(row?.prev_debt) || 0));
   const offsets = {};
   for (const category of ['charge', 'water', 'gas', 'repair', 'parking']) {
@@ -320,7 +320,7 @@ async function viewReport(el) {
               return sh?[{id:t.id,cat:String(t.category||'').toLowerCase(),amount:Number(sh.amount)||0}]:[];
             });
             const items=c=>shared.filter(x=>x.cat===c),sum=a=>a.reduce((n,x)=>n+x.amount,0);
-            const creditOffsets=reportCreditOffsets(r,shared);
+            const creditOffsets=reportCreditOffsets(r);
             const status=(base,paid,cat)=>({amount:(Number(base)||0)+sum(items(cat)),paid:(Number(base)<=0||!!paid)&&items(cat).every(x=>(tx||[]).filter(t=>Number(t.ym)===y*100+m&&String(t.account_id||'')===String(r.account_id||'')&&t.tx_type==='درآمد'&&String(t.category||'')==='expense:'+x.id).reduce((n,t)=>n+(Number(t.amount)||0),0)>=x.amount)});
             const c=reportPaymentStatus(r.charge,'charge',items('charge'),tx,r,y*100+m,creditOffsets),w=reportPaymentStatus(r.water,'water',items('water'),tx,r,y*100+m,creditOffsets),g=reportPaymentStatus(r.gas,'gas',items('gas'),tx,r,y*100+m,creditOffsets),p=reportPaymentStatus(r.repair,'repair',items('repair'),tx,r,y*100+m,creditOffsets);
             const cell=(color,val)=>`<td style="background:`+color+`;border-bottom:1px solid #e8ebf2;padding:11px 13px;white-space:nowrap;color:#25304a;font-weight:700">`+fmt(val)+`</td>`;
