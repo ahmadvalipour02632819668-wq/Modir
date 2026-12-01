@@ -88,10 +88,10 @@ test("ledger, FIFO and reports all subtract audited corrections from original pa
 
 test("report applies carried-forward credit to current categories in FIFO order", () => {
   const source = read("finance.js");
-  assert.match(source, /function reportCreditOffsets\(row, sharedItems\)/);
+  assert.match(source, /function reportCreditOffsets\(row\)/);
   assert.match(source, /\['charge', 'water', 'gas', 'repair', 'parking'\]/);
   assert.match(source, /effectiveDue = Math\.max\(0, amount - Math\.max\(0, Number\(creditOffsets\?\.\[category\]\)/);
-  assert.match(source, /reportCreditOffsets\(r,shared\)/);
+  assert.match(source, /reportCreditOffsets\(r\)/);
 
   // Unit 2: 411,000 carried credit covers 300,000 charge and 111,000 repair.
   let credit = 411000;
