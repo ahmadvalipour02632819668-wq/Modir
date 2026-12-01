@@ -242,17 +242,20 @@ function txModal(t, units) {
     }catch(e){showErr(e);}
   });
 }
-function reportCreditOffsets(row) {
-  // A negative previous balance is a carried-forward credit. Allocate it
-  // against recurring report categories in priority order.
+function reportCreditOffsets(row, sharedItems = []) {
+  // Apply carried credit to current recurring obligations, then shared bills.
   let credit = Math.max(0, -(Number(row?.prev_debt) || 0));
-  const offsets = {};
+  const offsets = { shared: {} };
   for (const category of ['charge', 'water', 'gas', 'repair', 'parking']) {
-    // Shared one-off expenses remain separately payable; carry-forward credit
-    // offsets the recurring report categories only.
     const due = Math.max(0, Number(row?.[category]) || 0);
     offsets[category] = Math.min(due, credit);
     credit -= offsets[category];
+  }
+  for (const item of (sharedItems || [])) {
+    const due = Math.max(0, Number(item?.amount) || 0);
+    const used = Math.min(due, credit);
+    offsets.shared[String(item.id)] = used;
+    credit -= used;
   }
   return offsets;
 }
@@ -282,9 +285,11 @@ function reportPaymentStatus(baseAmount, category, sharedItems, transactions, ro
   const baseCredit = Math.min(base, Math.max(0, Number(creditOffsets?.[category]) || 0));
   const effectiveBaseDue = Math.max(0, base - baseCredit);
   const baseComplete = row?.['ok_' + category] === true || basePaid >= effectiveBaseDue;
-  const sharedComplete = shared.every(item =>
-    sumPaid(t => String(t.category || '') === 'expense:' + item.id) >= Math.max(0, Number(item.amount) || 0)
-  );
+  const sharedComplete = shared.every(item => {
+    const due = Math.max(0, Number(item.amount) || 0);
+    const credit = Math.max(0, Number(creditOffsets?.shared?.[String(item.id)]) || 0);
+    return sumPaid(t => String(t.category || '') === 'expense:' + item.id) + credit >= due;
+  });
   const effectiveDue = effectiveBaseDue + sharedDue;
   return {
     amount, paid,
@@ -330,7 +335,7 @@ async function viewReport(el) {
               return sh?[{id:t.id,cat:String(t.category||'').toLowerCase(),amount:Number(sh.amount)||0}]:[];
             });
             const items=c=>shared.filter(x=>x.cat===c),sum=a=>a.reduce((n,x)=>n+x.amount,0);
-            const creditOffsets=reportCreditOffsets(r);
+            const creditOffsets=reportCreditOffsets(r,shared);
             const status=(base,paid,cat)=>({amount:(Number(base)||0)+sum(items(cat)),paid:(Number(base)<=0||!!paid)&&items(cat).every(x=>(tx||[]).filter(t=>Number(t.ym)===y*100+m&&String(t.account_id||'')===String(r.account_id||'')&&t.tx_type==='درآمد'&&String(t.category||'')==='expense:'+x.id).reduce((n,t)=>n+(Number(t.amount)||0),0)>=x.amount)});
             const c=reportPaymentStatus(r.charge,'charge',items('charge'),tx,r,y*100+m,creditOffsets),w=reportPaymentStatus(r.water,'water',items('water'),tx,r,y*100+m,creditOffsets),g=reportPaymentStatus(r.gas,'gas',items('gas'),tx,r,y*100+m,creditOffsets),p=reportPaymentStatus(r.repair,'repair',items('repair'),tx,r,y*100+m,creditOffsets);
             const cell=(color,val)=>`<td style="background:`+color+`;border-bottom:1px solid #e8ebf2;padding:11px 13px;white-space:nowrap;color:#25304a;font-weight:700">`+fmt(val)+`</td>`;
