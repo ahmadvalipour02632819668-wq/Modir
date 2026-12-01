@@ -275,11 +275,21 @@ function reportPaymentStatus(baseAmount, category, sharedItems, transactions, ro
     total + Math.max(0, sumPaid(t => String(t.category || '') === 'expense:' + item.id)), 0);
   const amount = base + sharedDue;
   const paid = Math.min(amount, basePaid + sharedPaid);
-  const effectiveDue = Math.max(0, amount - Math.max(0, Number(creditOffsets?.[category]) || 0));
+  // The database report is the source of truth for carry-forward credits.
+  // Its ok_* flags use the same ledger calculation as total_payable/remaining.
+  // Shared one-off expenses are still checked separately because they are not
+  // offset by recurring-category credit.
+  const baseCredit = Math.min(base, Math.max(0, Number(creditOffsets?.[category]) || 0));
+  const effectiveBaseDue = Math.max(0, base - baseCredit);
+  const baseComplete = row?.['ok_' + category] === true || basePaid >= effectiveBaseDue;
+  const sharedComplete = shared.every(item =>
+    sumPaid(t => String(t.category || '') === 'expense:' + item.id) >= Math.max(0, Number(item.amount) || 0)
+  );
+  const effectiveDue = effectiveBaseDue + sharedDue;
   return {
     amount, paid,
-    complete: effectiveDue <= 0 || paid >= effectiveDue,
-    partial: paid > 0 && paid < effectiveDue
+    complete: baseComplete && sharedComplete,
+    partial: !baseComplete && (basePaid + baseCredit) > 0 && (basePaid + baseCredit) < base
   };
 }
 
