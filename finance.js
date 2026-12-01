@@ -243,14 +243,10 @@ function txModal(t, units) {
   });
 }
 function reportCreditOffsets(row, sharedItems = []) {
-  // Apply carried credit to current recurring obligations, then shared bills.
-  let credit = Math.max(0, -(Number(row?.prev_debt) || 0));
+  // Recurring obligations have already consumed credit in app_report.
+  // Use only the credit left after those obligations for shared expenses.
+  let credit = Math.max(0, Number(row?.credit_for_shared) || 0);
   const offsets = { shared: {} };
-  for (const category of ['charge', 'water', 'gas', 'repair', 'parking']) {
-    const due = Math.max(0, Number(row?.[category]) || 0);
-    offsets[category] = Math.min(due, credit);
-    credit -= offsets[category];
-  }
   for (const item of (sharedItems || [])) {
     const due = Math.max(0, Number(item?.amount) || 0);
     const used = Math.min(due, credit);
