@@ -49,12 +49,12 @@ const actual = loader
 if (JSON.stringify(actual) !== JSON.stringify(modules)) {
   fail(`JavaScript load order mismatch. Expected: ${modules.join(" -> ")}; found: ${actual.join(" -> ")}`);
 }
-if (!index.includes("script.async = false") ||
-    !index.includes("script.onerror = function ()") ||
-    !index.includes("loadFallback(script, file)") ||
+if (!index.includes("function fetchText(url, timeoutMs, sameOrigin)") ||
+    !index.includes("Promise.all(files.map(loadSource))") ||
+    !index.includes("for (var i = 0; i < sources.length; i++)") ||
     !index.includes("mirrorBase = 'https://cdn.jsdelivr.net/gh/ahmadvalipour02632819668-wq/Modir@9c476928c2975267999795165d593b47734486ee/'") ||
     !index.includes("connect-src 'self' https://cdn.jsdelivr.net")) {
-  fail("application modules must stream in parallel, execute in declared order and use the pinned CDN fallback");
+  fail("application modules must download concurrently, execute in declared dependency order and use the pinned CDN fallback");
 }
 
 for (const file of modules) {
