@@ -181,10 +181,10 @@ window.ModirMedia = window.ModirMedia || Object.freeze({
     var script = document.createElement('script');
     script.async = false;
     script.src = new URL(file + '&boot_attempt=1', document.baseURI).href;
-    script.onerror = function () { loadFallback(script, file); };
-    script.addEventListener('error', function () {
+    script.onerror = function () {
       if (script.dataset.fallbackTried === '1') showBootFailure(file.split('?')[0]);
-    });
+      else loadFallback(script, file);
+    };
     document.body.appendChild(script);
   });
 })();
