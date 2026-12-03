@@ -36,9 +36,9 @@ const modules = [
 ];
 
 if (!index.includes("./community.js?v=9")) fail("community.js cache version must match the current modal API");
-if (!index.includes('href="./app.css?v=3&release=20261203"')) fail("index.html must load the current app.css asset with the current release cache key");
+if (!index.includes('href="./app.css?v=3&release=20261204"')) fail("index.html must load the current app.css asset with the current release cache key");
 if (index.includes("./app.js")) fail("obsolete monolithic app.js reference remains");
-if (!index.includes("./finance.js?v=20&release=20261203")) fail("finance.js cache version must match the current finance code");
+if (!index.includes("./finance.js?v=20&release=20261204")) fail("finance.js cache version must match the current finance code");
 if (index.includes("<style>")) fail("application CSS must stay in app.css");
 if (index.includes("html2canvas")) fail("html2canvas must not block initial page loading");
 
@@ -49,12 +49,12 @@ const actual = loader
 if (JSON.stringify(actual) !== JSON.stringify(modules)) {
   fail(`JavaScript load order mismatch. Expected: ${modules.join(" -> ")}; found: ${actual.join(" -> ")}`);
 }
-if (!index.includes("Promise.all(files.map(loadSource))") ||
-    !index.includes("function fetchText(url, timeoutMs, sameOrigin)") ||
-    !index.includes("script.textContent = sources[i]") ||
+if (!index.includes("script.async = false") ||
+    !index.includes("script.onerror = function ()") ||
+    !index.includes("loadFallback(script, file)") ||
     !index.includes("mirrorBase = 'https://cdn.jsdelivr.net/gh/ahmadvalipour02632819668-wq/Modir@9c476928c2975267999795165d593b47734486ee/'") ||
     !index.includes("connect-src 'self' https://cdn.jsdelivr.net")) {
-  fail("application modules must download concurrently, execute in declared order and use the pinned CDN fallback");
+  fail("application modules must stream in parallel, execute in declared order and use the pinned CDN fallback");
 }
 
 for (const file of modules) {
