@@ -157,35 +157,55 @@ window.ModirMedia = window.ModirMedia || Object.freeze({
   var mirrorBase = 'https://cdn.jsdelivr.net/gh/ahmadvalipour02632819668-wq/Modir@9c476928c2975267999795165d593b47734486ee/';
   var failed = false;
 
-  function showBootFailure(file) {
+  function showBootFailure(file, detail) {
     if (failed) return;
     failed = true;
     var app = document.getElementById('app');
     if (!app) return;
-    app.innerHTML = '<div style="direction:rtl;text-align:center;margin:12vh auto;padding:24px;max-width:560px;background:#fff;border-radius:18px;color:#23264a"><h2>بارگذاری برنامه متوقف شد</h2><p>دریافت فایل از دامنه اصلی و CDN ناموفق بود:</p><code style="direction:ltr;display:block;overflow-wrap:anywhere">' + file + '</code><button onclick="location.reload()" style="margin-top:18px;padding:10px 20px;border:0;border-radius:10px;background:#2d3463;color:white">بارگذاری مجدد</button></div>';
+    app.innerHTML = '<div style="direction:rtl;text-align:center;margin:12vh auto;padding:24px;max-width:560px;background:#fff;border-radius:18px;color:#23264a"><h2>بارگذاری برنامه متوقف شد</h2><p>دریافت فایل پس از دو مسیر ناموفق بود:</p><code style="direction:ltr;display:block;overflow-wrap:anywhere">' + file + '</code><p style="font-size:12px;color:#666">' + detail + '</p><button onclick="location.reload()" style="margin-top:18px;padding:10px 20px;border:0;border-radius:10px;background:#2d3463;color:white">بارگذاری مجدد</button></div>';
   }
 
-  function loadFallback(script, file) {
-    if (script.dataset.fallbackTried === '1') {
-      showBootFailure(file);
-      return;
+  function fetchText(url, timeoutMs, sameOrigin) {
+    var controller = new AbortController();
+    var timeoutId = window.setTimeout(function () { controller.abort(); }, timeoutMs);
+    return fetch(url, {
+      method: 'GET',
+      cache: 'no-cache',
+      credentials: sameOrigin ? 'same-origin' : 'omit',
+      mode: sameOrigin ? 'same-origin' : 'cors',
+      signal: controller.signal
+    }).then(function (response) {
+      if (!response.ok) throw new Error('HTTP ' + response.status);
+      return response.text();
+    }).finally(function () {
+      window.clearTimeout(timeoutId);
+    });
+  }
+
+  function loadSource(file) {
+    var relativePath = file.slice(2).split('?')[0];
+    var primaryUrl = new URL(file + (file.indexOf('?') === -1 ? '?' : '&') + 'boot_attempt=1', document.baseURI).href;
+    return fetchText(primaryUrl, 10000, true).catch(function () {
+      return fetchText(mirrorBase + relativePath, 12000, false);
+    }).catch(function (error) {
+      showBootFailure(relativePath + ' (same-origin + CDN)', 'مسیر اصلی و CDN پاسخ ندادند. ' + (error && error.message ? error.message : 'خطای شبکه'));
+      return null;
+    });
+  }
+
+  // Download all bundles concurrently, then execute them synchronously in their
+  // declared dependency order. Network timeouts therefore never include time
+  // spent waiting for an earlier script to execute.
+  Promise.all(files.map(loadSource)).then(function (sources) {
+    if (failed || sources.some(function (source) { return source === null; })) return;
+    for (var i = 0; i < sources.length; i++) {
+      var script = document.createElement('script');
+      script.textContent = sources[i] + '\n//# sourceURL=' + files[i].split('?')[0];
+      document.body.appendChild(script);
+      script.remove();
     }
-    script.dataset.fallbackTried = '1';
-    script.src = mirrorBase + file.split('?')[0].replace(/^\.\//, '');
-  }
-
-  // Dynamic classic scripts with async=false download in parallel, but execute
-  // in insertion order. This lets the app start as soon as its first required
-  // modules arrive instead of waiting for every bundle to download.
-  files.forEach(function (file) {
-    var script = document.createElement('script');
-    script.async = false;
-    script.src = new URL(file + '&boot_attempt=1', document.baseURI).href;
-    script.onerror = function () {
-      if (script.dataset.fallbackTried === '1') showBootFailure(file.split('?')[0]);
-      else loadFallback(script, file);
-    };
-    document.body.appendChild(script);
+  }).catch(function (error) {
+    showBootFailure('startup sequence', error && error.message ? error.message : 'خطای اجرای فایل‌ها');
   });
 })();
 </script>
