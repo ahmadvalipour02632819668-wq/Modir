@@ -287,13 +287,19 @@ function reportPaymentStatus(baseAmount, category, sharedItems, transactions, ro
     return sumPaid(t => String(t.category || '') === 'expense:' + item.id) + credit >= due;
   });
   const effectiveDue = effectiveBaseDue + sharedDue;
+  const sharedCredit = shared.reduce((total, item) =>
+    total + Math.max(0, Number(creditOffsets?.shared?.[String(item.id)]) || 0), 0);
+  const sharedCovered = shared.reduce((total, item) =>
+    total + Math.max(0, sumPaid(t => String(t.category || '') === 'expense:' + item.id)), 0) + sharedCredit;
   // A non-positive account-wide balance means all current and carried obligations
   // are covered by payments/credit, regardless of which category is displayed.
   const accountSettled = Number(row?.remaining) <= 0;
+  const complete = accountSettled || (baseComplete && sharedComplete);
+  const covered = basePaid + baseCredit + sharedCovered;
   return {
     amount, paid,
-    complete: accountSettled || (baseComplete && sharedComplete),
-    partial: !accountSettled && !baseComplete && (basePaid + baseCredit) > 0 && (basePaid + baseCredit) < base
+    complete,
+    partial: !complete && covered > 0
   };
 }
 
@@ -350,7 +356,9 @@ function reportColumnsFromRows(rows, transactions, ym) {
     const group = groups.get(key);
     if (!group.ids.includes(String(item.transaction_id))) group.ids.push(String(item.transaction_id));
   });
-  return [...groups.values()].map(group => ({ id: group.ids[0], ids: group.ids, title: group.title }));
+  return [...groups.values()]
+    .map(group => ({ id: group.ids[0], ids: group.ids, title: group.title }))
+    .filter(column => (rows || []).some(row => reportRowExpenseAmount(row, column) > 0));
 }
 function reportRowExpenseAmount(row, column) {
   const ids = new Set((column.ids || [column.id]).map(String));
