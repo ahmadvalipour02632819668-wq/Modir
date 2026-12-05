@@ -338,11 +338,13 @@ function reportColumnsFromRows(rows, transactions, ym) {
   const selected = all.filter(x => x.transaction_id != null && monthIds.has(String(x.transaction_id)));
   const source = selected.length ? selected : all.filter(x => x.transaction_id != null);
   const seen = new Set();
-  return source.filter(x => {
+  const columns = source.filter(x => {
     const key = String(x.transaction_id);
     if (seen.has(key)) return false;
     seen.add(key); return true;
   }).map(x => ({ id: String(x.transaction_id), title: String(x.description || x.category_name || 'هزینه') }));
+  // Hide expense columns that have no positive share in any displayed account.
+  return columns.filter(column => (rows || []).some(row => reportRowExpenseAmount(row, column) > 0));
 }
 function reportRowExpenseAmount(row, column) {
   const item = reportRowExpenseItems(row).find(x => String(x.transaction_id ?? '') === String(column.id));
