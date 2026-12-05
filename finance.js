@@ -348,7 +348,7 @@ function reportColumnsFromRows(rows, transactions, ym) {
   const groups = new Map();
   source.forEach(item => {
     const title = String(item.description || item.category_name || 'هزینه').trim();
-    const normalized = title.replace(/[\\s‌ـ]/g, '').toLowerCase();
+    const normalized = title.replace(/[\s‌ـ]/g, '').toLowerCase();
     // Water and gas already have dedicated columns in the report.
     if (/قبضآب|آببها|قبضگاز|گازبها/.test(normalized)) return;
     const key = normalized || String(item.transaction_id);
