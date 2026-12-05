@@ -17,6 +17,9 @@ function billCard(r, rep) {
     : Array.isArray(rawExpenses?.items) ? rawExpenses.items : [];
   const isExpenseFor = (x, category, words) => {
     const key = String(x.category_name ?? x.category ?? '').trim().toLowerCase();
+    // Savings is a dedicated ledger category. Do not infer it from descriptions:
+    // independent expenses such as repair_pay may contain the word "تعمیر".
+    if (category === 'repair') return key === 'repair';
     return key === category || words.some(word => String(x.description || '').includes(word));
   };
   const sumExpense = (category, words) => expenseItems
