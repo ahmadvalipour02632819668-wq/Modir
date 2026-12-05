@@ -247,7 +247,14 @@ function reportCreditOffsets(row, sharedItems = []) {
   // Use only the credit left after those obligations for shared expenses.
   let credit = Math.max(0, Number(row?.credit_for_shared) || 0);
   const offsets = { shared: {} };
-  for (const item of (sharedItems || [])) {
+  // Allocate carry-forward credit in the same oldest-first order used by app_report.
+  // app_get_transactions returns newest-first, so never trust the incoming array order.
+  const orderedItems = [...(sharedItems || [])].sort((a, b) => {
+    const ai = Number(a?.id), bi = Number(b?.id);
+    if (Number.isFinite(ai) && Number.isFinite(bi)) return ai - bi;
+    return String(a?.id ?? '').localeCompare(String(b?.id ?? ''), undefined, { numeric: true });
+  });
+  for (const item of orderedItems) {
     const due = Math.max(0, Number(item?.amount) || 0);
     const used = Math.min(due, credit);
     offsets.shared[String(item.id)] = used;
