@@ -327,6 +327,28 @@ function reportExpenseAmountForAccount(tx, accountId) {
   return share ? Number(share.amount) || 0 : 0;
 }
 
+function reportRowExpenseItems(row) {
+  let items = row?.expenses;
+  if (typeof items === 'string') { try { items = JSON.parse(items); } catch (_) { items = []; } }
+  return Array.isArray(items) ? items : [];
+}
+function reportColumnsFromRows(rows, transactions, ym) {
+  const monthIds = new Set((transactions || []).filter(t => t.tx_type === 'هزینه' && Number(t.ym) === Number(ym)).map(t => String(t.id)));
+  const all = (rows || []).flatMap(reportRowExpenseItems);
+  const selected = all.filter(x => x.transaction_id != null && monthIds.has(String(x.transaction_id)));
+  const source = selected.length ? selected : all.filter(x => x.transaction_id != null);
+  const seen = new Set();
+  return source.filter(x => {
+    const key = String(x.transaction_id);
+    if (seen.has(key)) return false;
+    seen.add(key); return true;
+  }).map(x => ({ id: String(x.transaction_id), title: String(x.description || x.category_name || 'هزینه') }));
+}
+function reportRowExpenseAmount(row, column) {
+  const item = reportRowExpenseItems(row).find(x => String(x.transaction_id ?? '') === String(column.id));
+  return item ? Number(item.amount) || 0 : 0;
+}
+
 async function viewReport(el) {
   if (S.reportMode === 'range') {
     const fromY=Number(S.rangeFromYear||S.y), fromM=Number(S.rangeFromMonth||S.m), toY=Number(S.rangeToYear||S.y), toM=Number(S.rangeToMonth||S.m);
@@ -348,7 +370,7 @@ async function viewReport(el) {
         const pieces=[];let y=fy,m=fm;
         while(y*100+m<=ty*100+tm){
           const [rep,tx]=await Promise.all([T('app_report',{p_year:y,p_month:m}),T('app_get_transactions',{p_year:y,p_month:m,p_unit:null})]);
-          const expenseColumns=(tx||[]).filter(t=>t.tx_type==='هزینه'&&Number(t.ym)===y*100+m).map(t=>({id:t.id,title:String(t.description||t.category_name||t.category||'هزینه')})); 
+          const expenseColumns=reportColumnsFromRows(rep.rows,tx,y*100+m); 
           const rows=(rep.rows||[]).map(r=>{
             const shared=(tx||[]).flatMap(t=>{
               if(t.tx_type!=='هزینه'||Number(t.ym)!==y*100+m)return[];
@@ -362,7 +384,7 @@ async function viewReport(el) {
             const c=reportPaymentStatus(r.charge,'charge',items('charge'),tx,r,y*100+m,creditOffsets),w=reportPaymentStatus(r.water,'water',items('water'),tx,r,y*100+m,creditOffsets),g=reportPaymentStatus(r.gas,'gas',items('gas'),tx,r,y*100+m,creditOffsets),p=reportPaymentStatus(r.repair,'repair',items('repair'),tx,r,y*100+m,creditOffsets);
             const cell=(color,val)=>`<td style="background:`+color+`;border-bottom:1px solid #e8ebf2;padding:11px 13px;white-space:nowrap;color:#25304a;font-weight:700">`+fmt(val)+`</td>`;
             const bg=(a,status)=>Number(a)<=0?'#f1f3f6':(status.complete?'#e1f3e8':(status.partial?'#fff1cc':'#fde8e7')),db=Number(r.prev_debt)>0?'#fff1d6':'#f1f3f6',tb=Number(r.remaining)<=0?'#e1f3e8':(Number(r.prev_debt)>0?'#fff1d6':'#f1f3f6');
-            const expenseHtml=expenseColumns.map(ec=>{const t=(tx||[]).find(x=>String(x.id)===String(ec.id));const amount=reportExpenseAmountForAccount(t,r.account_id);return cell(amount>0?'#fff1cc':'#f1f3f6',amount)}).join(''); return `<tr><td style="border-bottom:1px solid #e8ebf2;padding:10px 12px;background:#fafbfe;color:#303b70;font-weight:900;white-space:nowrap">واحد `+fa(r.unit_no)+`<div style="font-size:11px;font-weight:500;color:#7b849b">`+esc(r.occupancy||'')+`</div></td>`+cell(bg(c.amount,c),c.amount)+cell(bg(w.amount,w),w.amount)+cell(bg(g.amount,g),g.amount)+cell(bg(p.amount,p),p.amount)+expenseHtml+cell(db,r.prev_debt)+cell(tb,r.remaining)+`</tr>`;
+            const expenseHtml=expenseColumns.map(ec=>{const amount=reportRowExpenseAmount(r,ec);return cell(amount>0?'#fff1cc':'#f1f3f6',amount)}).join(''); return `<tr><td style="border-bottom:1px solid #e8ebf2;padding:10px 12px;background:#fafbfe;color:#303b70;font-weight:900;white-space:nowrap">واحد `+fa(r.unit_no)+`<div style="font-size:11px;font-weight:500;color:#7b849b">`+esc(r.occupancy||'')+`</div></td>`+cell(bg(c.amount,c),c.amount)+cell(bg(w.amount,w),w.amount)+cell(bg(g.amount,g),g.amount)+cell(bg(p.amount,p),p.amount)+expenseHtml+cell(db,r.prev_debt)+cell(tb,r.remaining)+`</tr>`;
           }).join('');
           pieces.push(`<section style="margin-bottom:24px;break-inside:avoid"><h2 style="font-size:18px;margin:12px 0">گزارش `+rep.month_name+` `+fa(rep.year)+`</h2><div style="overflow-x:auto"><table style="width:100%;border-collapse:separate;border-spacing:0;text-align:center;direction:rtl;font-size:14px;background:#fff;border:1px solid #e5e9f0;border-radius:12px;overflow:hidden"><thead><tr><th colspan="`+(7+expenseColumns.length)+`" style="background:#303b70;color:white;padding:12px;border:0;font-size:15px">گزارش `+rep.month_name+` ماه - `+fa(rep.year)+`</th></tr><tr>`+['واحد','شارژ','قبض آب','قبض گاز','پس‌انداز',...expenseColumns.map(x=>x.title),'بدهی قبلی','جمع مبلغ قابل پرداخت'].map(x=>`<th style="background:#eef1f8;color:#394366;border:0;border-bottom:1px solid #dfe4ee;padding:10px 8px;font-size:12px">`+esc(x)+`</th>`).join('')+`</tr></thead><tbody>`+(rows||('<tr><td colspan="'+(7+expenseColumns.length)+'" style="padding:15px">اطلاعاتی برای این ماه وجود ندارد.</td></tr>'))+`</tbody></table></div></section>`);
           m++;if(m>12){m=1;y++;}
@@ -378,13 +400,13 @@ async function viewReport(el) {
     T('app_report',{p_year:S.y,p_month:S.m}),
     T('app_get_transactions',{p_year:S.y,p_month:S.m,p_unit:null})
   ]);
-  const expenseColumns=(reportTransactions||[]).filter(t=>t.tx_type==='هزینه'&&Number(t.ym)===Number(S.y)*100+Number(S.m)).map(t=>({id:t.id,title:String(t.description||t.category_name||t.category||'هزینه')}));
+  const expenseColumns=reportColumnsFromRows(rep.rows,reportTransactions,Number(S.y)*100+Number(S.m));
   el.innerHTML=`<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:20px;gap:12px;flex-wrap:wrap"><div><h1 style="margin:0">گزارش `+rep.month_name+` `+fa(rep.year)+`</h1></div><div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">`+ModirPeriodUi.periodPicker()+`<button class="btn lt" id="report-range-mode">گزارش بازه‌ای</button><button class="btn sf no-print" id="bale-btn">ارسال به بله 📤</button><button class="btn lt no-print" id="pr-btn">چاپ</button></div></div>
   <div class="tbl-wrap report-table-wrap" style="border-radius:16px;overflow-x:auto;border:1px solid #e5e9f0;background:#fff;width:100%;box-shadow:0 5px 18px rgba(35,45,80,.06)"><table style="width:max-content;min-width:100%;border-collapse:separate;border-spacing:0;font-size:14px;font-weight:600;text-align:center;direction:rtl;background:#fff"><thead><tr><th colspan="`+(7+expenseColumns.length)+`" style="background:#303b70;color:white;padding:13px;border:0;font-size:15px">گزارش `+rep.month_name+` ماه - `+fa(rep.year)+`/`+String(rep.month).padStart(2,'0')+`</th></tr><tr>`+['واحد','شارژ','قبض آب','قبض گاز','پس‌انداز',...expenseColumns.map(x=>x.title),'بدهی قبلی','جمع مبلغ قابل پرداخت'].map(x=>`<th style="background:#eef1f8;color:#394366;border:1px solid #cbd3df;padding:8px 6px;font-size:12px">`+esc(x)+`</th>`).join('')+`</tr></thead><tbody>`+(rep.rows||[]).map(r=>{
     const shared=(reportTransactions||[]).flatMap(t=>{if(t.tx_type!=='هزینه'||Number(t.ym)!==Number(S.y)*100+Number(S.m))return[];let a=t.expense_shares;if(typeof a==='string'){try{a=JSON.parse(a)}catch(_){a=[]}}if(!Array.isArray(a))return[];const sh=a.find(x=>String(x.account_id||'')===String(r.account_id||''));return sh?[{id:t.id,cat:String(t.category||'').toLowerCase(),title:String(t.description||t.category_name||'هزینه تعمیرات'),amount:Number(sh.amount)||0}]:[]});
     const items=c=>shared.filter(x=>x.cat===c),sum=a=>a.reduce((n,x)=>n+x.amount,0),status=(base,paid,cat)=>({amount:(Number(base)||0)+sum(items(cat)),paid:(Number(base)<=0||!!paid)&&items(cat).every(x=>(reportTransactions||[]).filter(t=>Number(t.ym)===Number(S.y)*100+Number(S.m)&&String(t.account_id||'')===String(r.account_id||'')&&t.tx_type==='درآمد'&&String(t.category||'')==='expense:'+x.id).reduce((n,t)=>n+(Number(t.amount)||0),0)>=x.amount)});
     const ym=Number(S.y)*100+Number(S.m),creditOffsets=reportCreditOffsets(r,shared),c=reportPaymentStatus(r.charge,'charge',items('charge'),reportTransactions,r,ym,creditOffsets),w=reportPaymentStatus(r.water,'water',items('water'),reportTransactions,r,ym,creditOffsets),g=reportPaymentStatus(r.gas,'gas',items('gas'),reportTransactions,r,ym,creditOffsets),p=reportPaymentStatus(r.repair,'repair',items('repair'),reportTransactions,r,ym,creditOffsets),bg=(a,status)=>Number(a)<=0?'#f1f3f6':(status.complete?'#e2f3e8':(status.partial?'#fff1cc':'#fde8e7')),cell=(color,val)=>`<td style="background:`+color+`;border:1px solid #aeb9c8;padding:7px 6px;color:#25304a;font-weight:700;white-space:nowrap">`+fmt(val)+`</td>`;
-    const expenseHtml=expenseColumns.map(ec=>{const t=(reportTransactions||[]).find(x=>String(x.id)===String(ec.id));const amount=reportExpenseAmountForAccount(t,r.account_id);return cell(amount>0?'#fff1cc':'#f1f3f6',amount)}).join('');return `<tr><td style="background:#f5f6fa;border:1px solid #cbd3df;padding:6px 5px;font-weight:800">واحد `+fa(r.unit_no)+`<div style="font-size:11px;font-weight:normal">`+esc(r.occupancy||'')+`</div></td>`+cell(bg(c.amount,c),c.amount)+cell(bg(w.amount,w),w.amount)+cell(bg(g.amount,g),g.amount)+cell(bg(p.amount,p),p.amount)+expenseHtml+cell(Number(r.prev_debt)>0?'#fff0d6':'#f1f3f6',r.prev_debt)+cell(Number(r.remaining)<=0?'#dff3e6':'#fde5e5',r.remaining)+`</tr>`;
+    const expenseHtml=expenseColumns.map(ec=>{const amount=reportRowExpenseAmount(r,ec);return cell(amount>0?'#fff1cc':'#f1f3f6',amount)}).join('');return `<tr><td style="background:#f5f6fa;border:1px solid #cbd3df;padding:6px 5px;font-weight:800">واحد `+fa(r.unit_no)+`<div style="font-size:11px;font-weight:normal">`+esc(r.occupancy||'')+`</div></td>`+cell(bg(c.amount,c),c.amount)+cell(bg(w.amount,w),w.amount)+cell(bg(g.amount,g),g.amount)+cell(bg(p.amount,p),p.amount)+expenseHtml+cell(Number(r.prev_debt)>0?'#fff0d6':'#f1f3f6',r.prev_debt)+cell(Number(r.remaining)<=0?'#dff3e6':'#fde5e5',r.remaining)+`</tr>`;
   }).join('')||('<tr><td colspan="'+(7+expenseColumns.length)+'">اطلاعاتی برای این دوره وجود ندارد.</td></tr>')`+</tbody></table></div>`;
   ModirPeriodUi.bindPeriod(()=>go('report'));
   $('#report-range-mode')?.addEventListener('click',()=>{S.reportMode='range';S.rangeFromYear=S.y;S.rangeFromMonth=S.m;S.rangeToYear=S.y;S.rangeToMonth=S.m;go('report')});
