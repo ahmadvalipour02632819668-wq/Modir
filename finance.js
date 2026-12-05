@@ -326,7 +326,7 @@ async function viewReport(el) {
         const pieces=[];let y=fy,m=fm;
         while(y*100+m<=ty*100+tm){
           const [rep,tx]=await Promise.all([T('app_report',{p_year:y,p_month:m}),T('app_get_transactions',{p_year:y,p_month:m,p_unit:null})]);
-          const expenseColumns=(tx||[]).filter(t=>t.tx_type==='هزینه'&&Number(t.ym)===y*100+m&&Array.isArray(typeof t.expense_shares==='string'?JSON.parse(t.expense_shares||'[]'):t.expense_shares)).map(t=>({id:t.id,title:String(t.description||t.category_name||t.category||'هزینه')})); 
+          const expenseColumns=(tx||[]).filter(t=>t.tx_type==='هزینه'&&Number(t.ym)===y*100+m).map(t=>({id:t.id,title:String(t.description||t.category_name||t.category||'هزینه')})); 
           const rows=(rep.rows||[]).map(r=>{
             const shared=(tx||[]).flatMap(t=>{
               if(t.tx_type!=='هزینه'||Number(t.ym)!==y*100+m)return[];
