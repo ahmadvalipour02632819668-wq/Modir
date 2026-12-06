@@ -367,10 +367,11 @@ function reportColumnsFromRows(rows, transactions, ym) {
     const normalized = title.replace(/[\s‌ـ]/g, '').toLowerCase();
     // Water and gas already have dedicated columns in the report.
     if (/قبضآب|آببها|قبضگاز|گازبها/.test(normalized)) return;
-    const key = normalized || String(item.transaction_id);
+    const itemId = String(item.transfer_id ?? item.transaction_id);
+    const key = normalized || itemId;
     if (!groups.has(key)) groups.set(key, { ids: [], title });
     const group = groups.get(key);
-    if (!group.ids.includes(String(item.transaction_id))) group.ids.push(String(item.transaction_id));
+    if (!group.ids.includes(itemId)) group.ids.push(itemId);
   });
   return [...groups.values()]
     .map(group => ({ id: group.ids[0], ids: group.ids, title: group.title }))
@@ -379,7 +380,7 @@ function reportColumnsFromRows(rows, transactions, ym) {
 function reportRowExpenseAmount(row, column) {
   const ids = new Set((column.ids || [column.id]).map(String));
   return reportRowExpenseItems(row)
-    .filter(item => ids.has(String(item.transaction_id ?? '')))
+    .filter(item => ids.has(String(item.transfer_id ?? item.transaction_id ?? '')))
     .reduce((total, item) => total + (Number(item.amount) || 0), 0);
 }
 function reportExpensePaymentStatus(row, column, transactions, ym, sharedItems) {
