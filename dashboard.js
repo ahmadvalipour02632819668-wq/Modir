@@ -6,6 +6,46 @@ function settlementStatus(amount, settled) {
     ? '<span class="chip ok">پرداخت شده</span>'
     : '<span class="chip no">پرداخت نشده</span>';
 }
+function billSummary(r) {
+  let rawExpenses = r.expenses;
+  if (typeof rawExpenses === 'string') {
+    try { rawExpenses = JSON.parse(rawExpenses); } catch (_) { rawExpenses = []; }
+  }
+  const expenseItems = Array.isArray(rawExpenses)
+    ? rawExpenses
+    : Array.isArray(rawExpenses?.items) ? rawExpenses.items : [];
+  const debts = Array.isArray(r.debts) ? r.debts : null;
+  const incomingTransfers = (debts || []).filter(d => d.transferred_from_tenant === true);
+  const tenantTransferRows = (debts || []).filter(d => Number(d.transferred_amount) > 0);
+  const transferSum = (items, category) => items.filter(d => d.category === category).reduce((n,d) => n + Number(d.transferred_amount || d.amount || 0), 0);
+  const isExpenseFor = (x, category, words) => {
+    const key = String(x.category_name ?? x.category ?? '').trim().toLowerCase();
+    if (category === 'repair') return key === 'repair';
+    return key === category || words.some(word => String(x.description || '').includes(word));
+  };
+  const transferForExpense = id => tenantTransferRows.filter(d => d.category === 'expense:' + String(id)).reduce((n,d) => n + Number(d.transferred_amount || 0), 0);
+  const displayExpenseItems = expenseItems.map(x => ({ ...x, amount: Math.max(0, (Number(x.amount) || 0) - transferForExpense(x.transaction_id)) }));
+  const sumExpense = (category, words) => displayExpenseItems.filter(x => isExpenseFor(x, category, words)).reduce((sum,x) => sum + (Number(x.amount) || 0), 0);
+  const chargeExpense = sumExpense('charge', ['شارژ']);
+  const waterExpense = Math.max(Number(r.water_expense) || 0, sumExpense('water', ['آب']));
+  const gasExpense = sumExpense('gas', ['گاز']);
+  const repairExpense = sumExpense('repair', ['پس‌انداز', 'تعمیر']);
+  const chg = (Number(r.charge) || 0) + chargeExpense;
+  const w = (Number(r.water) || 0) + waterExpense;
+  const g = Math.max(0, (Number(r.gas) || 0) + gasExpense - (r.occupancy === 'مستأجر' ? transferSum(tenantTransferRows, 'gas') : 0));
+  const rep_amt = (Number(r.repair) || 0) + repairExpense;
+  const park = Number(r.parking) || 0;
+  const extraExpenses = displayExpenseItems.filter(x =>
+    !isExpenseFor(x, 'charge', ['شارژ']) &&
+    !isExpenseFor(x, 'water', ['آب']) &&
+    !isExpenseFor(x, 'gas', ['گاز']) &&
+    !isExpenseFor(x, 'repair', ['پس‌انداز', 'تعمیر'])
+  );
+  const prev = Number(r.prev_debt) || 0;
+  const paid = Number(r.paid_this_month) || 0;
+  const rem = Math.max(0, (Number(r.remaining) || 0) - (r.occupancy === 'مستأجر' ? tenantTransferRows.reduce((n,d) => n + Number(d.transferred_amount || 0), 0) : 0));
+  return { expenseItems, debts, incomingTransfers, tenantTransferRows, transferSum, isExpenseFor, displayExpenseItems, extraExpenses, chg, w, g, rep_amt, park, prev, paid, rem };
+}
 function billCard(r, rep) {
   const { expenseItems, debts, incomingTransfers, tenantTransferRows, transferSum, isExpenseFor, displayExpenseItems, extraExpenses, chg, w, g, rep_amt, park, prev, paid, rem } = billSummary(r);
 
