@@ -53,7 +53,7 @@ if (JSON.stringify(actual) !== JSON.stringify(modules)) {
 if (!index.includes("function fetchText(url, timeoutMs, sameOrigin)") ||
     !index.includes("Promise.all(files.map(loadSource))") ||
     !index.includes("for (var i = 0; i < sources.length; i++)") ||
-    !index.includes("mirrorBase = 'https://cdn.jsdelivr.net/gh/ahmadvalipour02632819668-wq/Modir@6516292b0f6006a3e434bf670a9783ed6455562b/'") ||
+    !index.includes("mirrorBase = 'https://cdn.jsdelivr.net/gh/ahmadvalipour02632819668-wq/Modir@452ac5dedefaed4014c8b4168c8cbf1b4ffaa571/'") ||
     !index.includes("connect-src 'self' https://cdn.jsdelivr.net")) {
   fail("application modules must download concurrently, execute in declared dependency order and use the pinned CDN fallback");
 }
