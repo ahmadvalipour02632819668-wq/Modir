@@ -144,3 +144,22 @@ begin
  if position('where d.amount > 0' in v_def)=0 then raise exception 'Could not simplify archive debt guard'; end if;
  execute v_def;
 end $$;
+
+
+-- Prevent legacy account-edit flows from bypassing the tenant settlement wizard.
+do $$
+declare v_def text;
+begin
+ select pg_get_functiondef('public.app_admin_save_account(uuid,uuid,integer,text,text,text,text,boolean,boolean,text,integer,text)'::regprocedure) into v_def;
+ if position('v_old_occupancy' in v_def)=0 then
+   v_def:=replace(v_def,'v_old_unit_no integer;','v_old_unit_no integer;'||chr(10)||'  v_old_occupancy text;');
+ end if;
+ v_def:=replace(v_def,
+ 'select a.unit_no,a.is_active,a.is_admin into v_old_unit_no,v_old_active,v_old_is_admin',
+ 'select a.unit_no,a.is_active,a.is_admin,a.occupancy into v_old_unit_no,v_old_active,v_old_is_admin,v_old_occupancy');
+ v_def:=replace(v_def,
+ 'if v_old_is_admin and coalesce(p_is_active,true)=false then',
+ 'if v_old_active and v_old_occupancy=''مستأجر'' and coalesce(p_is_active,true)=false then raise exception ''برای آرشیو مستأجر، ابتدا بدهی‌ها را از مسیر آرشیو حساب تعیین تکلیف کنید''; end if;'||chr(10)||'   if v_old_is_admin and coalesce(p_is_active,true)=false then');
+ if position('برای آرشیو مستأجر' in v_def)=0 or position('v_old_occupancy' in v_def)=0 then raise exception 'Could not add tenant archive-only guard'; end if;
+ execute v_def;
+end $$;
