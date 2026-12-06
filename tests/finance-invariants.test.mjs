@@ -88,11 +88,11 @@ test("ledger, FIFO and reports all subtract audited corrections from original pa
 
 test("report applies remaining carried-forward credit to shared expenses in deterministic order", () => {
   const source = read("finance.js");
-  assert.match(source, /function reportCreditOffsets\\(row\\)/);
-  assert.match(source, /row\\?\\.credit_for_shared/);
-  assert.match(source, /const orderedItems = \\[\\.\\.\\.\\(sharedItems \\|\\| \\[\\]\\)\\]\\.sort/);
-  assert.match(source, /offsets\\.shared\\[String\\(item\\.id\\)\\] = used/);
-  assert.match(source, /reportCreditOffsets\\(r\\)/);
+  assert.ok(source.includes("function reportCreditOffsets(row)"));
+  assert.ok(source.includes("row?.credit_for_shared"));
+  assert.ok(source.includes("const orderedItems = [...(sharedItems || [])].sort"));
+  assert.ok(source.includes("offsets.shared[String(item.id)] = used"));
+  assert.ok(source.includes("reportCreditOffsets(r)"));
 
   // Recurring categories are already offset by app_report; only the remaining credit
   // is allocated to shared one-off expenses, oldest transaction first.
