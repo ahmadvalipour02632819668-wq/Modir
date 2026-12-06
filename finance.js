@@ -288,7 +288,11 @@ function reportPaymentStatus(baseAmount, category, sharedItems, transactions, ro
   // offset by recurring-category credit.
   const baseCredit = Math.min(base, Math.max(0, Number(creditOffsets?.[category]) || 0));
   const effectiveBaseDue = Math.max(0, base - baseCredit);
-  const baseComplete = row?.['ok_' + category] === true || basePaid >= effectiveBaseDue;
+  const dbStatus = row?.['ok_' + category];
+  // When the database supplies an explicit status, it is authoritative.
+  // In particular, a transferred debt must remain unpaid even if an older
+  // payment in the same category would otherwise cover the combined amount.
+  const baseComplete = typeof dbStatus === 'boolean' ? dbStatus : basePaid >= effectiveBaseDue;
   const sharedComplete = shared.every(item => {
     const due = Math.max(0, Number(item.amount) || 0);
     const credit = Math.max(0, Number(creditOffsets?.shared?.[String(item.id)]) || 0);
@@ -387,7 +391,14 @@ function reportExpensePaymentStatus(row, column, transactions, ym, sharedItems) 
   const due = reportRowExpenseAmount(row, column);
   const ids = new Set((column.ids || [column.id]).map(String));
   const offsets = reportCreditOffsets(row, sharedItems || []);
-  const credit = [...ids].reduce((total, id) => total + (Number(offsets.shared[id]) || 0), 0);
+  const transferredIds = new Set(reportRowExpenseItems(row)
+    .filter(item => item.transfer_id != null)
+    .map(item => String(item.transfer_id)));
+  const hasTransferredDebt = [...ids].some(id => transferredIds.has(String(id)));
+  // Never consume general account credit for a debt explicitly transferred
+  // from a tenant: it must stay unpaid until a payment is recorded against it.
+  const credit = hasTransferredDebt ? 0 :
+    [...ids].reduce((total, id) => total + (Number(offsets.shared[id]) || 0), 0);
   const paid = (transactions || []).filter(t => {
     const categoryMatch = String(t.category || '').match(/^expense:(.+)$/);
     return Number(t.ym) === Number(ym) &&
@@ -398,7 +409,8 @@ function reportExpensePaymentStatus(row, column, transactions, ym, sharedItems) 
          String(t.occupancy || '') === String(row.occupancy || '')));
   }).reduce((total, t) => total + (Number(t.amount) || 0), 0);
   const covered = paid + credit;
-  const complete = due > 0 && (Number(row.remaining) <= 0 || covered >= due);
+  const complete = due > 0 && (hasTransferredDebt ? paid >= due :
+    (Number(row.remaining) <= 0 || covered >= due));
   return { amount: due, complete, partial: !complete && covered > 0 };
 }
 
