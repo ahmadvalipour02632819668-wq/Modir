@@ -165,7 +165,7 @@ begin
 end $$;
 
 
--- These RPCs are authenticated manager operations; the token is validated by bm_admin.
--- Do not expose them to anon.
-grant execute on function public.app_preview_tenant_exit_debts(uuid,uuid,text,date,integer,text,text,date,integer) to authenticated;
-grant execute on function public.app_transfer_tenant_exit_debt(uuid,uuid,text,text,date,integer) to authenticated;
+-- Resident Manager invokes manager RPCs with the anon API role; bm_admin validates the manager token.
+-- Keep token validation inside each SECURITY DEFINER function; do not grant table access.
+grant execute on function public.app_preview_tenant_exit_debts(uuid,uuid,text,date,integer,text,text,date,integer) to anon, authenticated;
+grant execute on function public.app_transfer_tenant_exit_debt(uuid,uuid,text,text,date,integer) to anon, authenticated;
