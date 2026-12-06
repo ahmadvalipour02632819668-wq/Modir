@@ -96,3 +96,51 @@ begin
  if position('No automatic tenant debt transfer during archive' in v_def)=0 then raise exception 'Failed to patch account-exit debt guard'; end if;
  execute v_def;
 end $$;
+
+
+-- Mirror each transfer in the tenant ledger as a non-cash transfer credit.
+-- This preserves the tenant's history while clearing the tenant's live balance.
+alter table public.tenant_exit_debt_transfers
+  add column if not exists tenant_transaction_id bigint references public.transactions(id);
+
+do $$
+declare v_def text;
+begin
+ select pg_get_functiondef('public.app_preview_tenant_exit_debts(uuid,uuid,text,date,integer,text,text,date,integer)'::regprocedure) into v_def;
+ v_def:=replace(v_def,
+ $old$select x.category,x.title,x.amount,coalesce((select sum(t.amount) from public.tenant_exit_debt_transfers t where t.building_id=me.building_id and t.tenant_account_id=a.id and t.category=x.category),0) transferred,x.sort_order$old$,
+ $new$select x.category,x.title,x.amount+coalesce((select sum(t.amount) from public.tenant_exit_debt_transfers t where t.building_id=me.building_id and t.tenant_account_id=a.id and t.category=x.category),0) amount,coalesce((select sum(t.amount) from public.tenant_exit_debt_transfers t where t.building_id=me.building_id and t.tenant_account_id=a.id and t.category=x.category),0) transferred,x.sort_order$new$);
+ if position('x.amount+coalesce' in v_def)=0 then raise exception 'Could not adjust transfer display totals'; end if;
+ execute v_def;
+
+ select pg_get_functiondef('public.app_transfer_tenant_exit_debt(uuid,uuid,text,text,date,integer)'::regprocedure) into v_def;
+ v_def:=replace(v_def,'v_tx bigint;','v_tx bigint; v_tenant_tx bigint;');
+ v_def:=replace(v_def,'v_amount:=greatest(v_due-v_paid-v_already,0);','v_amount:=greatest(v_due-v_paid,0);');
+ if position('v_amount:=greatest(v_due-v_paid,0);' in v_def)=0 then raise exception 'Could not update transfer amount calculation'; end if;
+ v_def:=replace(v_def,
+ $old$ insert into public.transactions(tx_date,year,month,day,month_name,unit_no,tx_type,description,amount,occupancy,category,source,created_by,building_id,account_id)
+ values(p_exit_date_jalali,v_ym/100,v_ym%100,v_day,public.bm_month_name(v_ym%100),a.unit_no,'انتقال مانده مالک',
+ 'انتقال بدهی پرداخت‌نشده مستأجر «'||coalesce(a.full_name,'')||'» بابت '||v_label||' به حساب مالک',
+ -v_amount,owner_acc.occupancy,'owner_balance_transfer_debt','tenant_exit_selected_debt_transfer',me.id,me.building_id,owner_acc.id) returning id into v_tx;
+ insert into public.tenant_exit_debt_transfers(building_id,tenant_account_id,owner_account_id,unit_no,category,amount,transaction_id,created_by) values(me.building_id,a.id,owner_acc.id,a.unit_no,p_category,v_amount,v_tx,me.id);$old$,
+ $new$ insert into public.transactions(tx_date,year,month,day,month_name,unit_no,tx_type,description,amount,occupancy,category,source,created_by,building_id,account_id)
+ values(p_exit_date_jalali,v_ym/100,v_ym%100,v_day,public.bm_month_name(v_ym%100),a.unit_no,'انتقال بستانکاری',
+ 'انتقال بدهی پرداخت‌نشده مستأجر به حساب مالک بابت '||v_label,v_amount,a.occupancy,
+ case when p_category='fixed' then 'fixed:tenant_exit_transfer' when p_category='repair' then 'repair' else p_category end,
+ 'tenant_exit_debt_transfer_out',me.id,me.building_id,a.id) returning id into v_tenant_tx;
+ insert into public.transactions(tx_date,year,month,day,month_name,unit_no,tx_type,description,amount,occupancy,category,source,created_by,building_id,account_id)
+ values(p_exit_date_jalali,v_ym/100,v_ym%100,v_day,public.bm_month_name(v_ym%100),a.unit_no,'انتقال مانده مالک',
+ 'انتقال بدهی پرداخت‌نشده مستأجر «'||coalesce(a.full_name,'')||'» بابت '||v_label||' به حساب مالک',
+ -v_amount,owner_acc.occupancy,'owner_balance_transfer_debt','tenant_exit_selected_debt_transfer',me.id,me.building_id,owner_acc.id) returning id into v_tx;
+ insert into public.tenant_exit_debt_transfers(building_id,tenant_account_id,owner_account_id,unit_no,category,amount,transaction_id,tenant_transaction_id,created_by)
+ values(me.building_id,a.id,owner_acc.id,a.unit_no,p_category,v_amount,v_tx,v_tenant_tx,me.id);$new$);
+ if position('tenant_exit_debt_transfer_out' in v_def)=0 or position('tenant_transaction_id' in v_def)=0 then raise exception 'Could not add tenant-side transfer journal'; end if;
+ execute v_def;
+
+ select pg_get_functiondef('public.app_confirm_account_exit(uuid,uuid,text,date,integer,text,text,date,integer)'::regprocedure) into v_def;
+ v_def:=replace(v_def,
+ $old$where d.amount > coalesce((select sum(tr.amount) from public.tenant_exit_debt_transfers tr where tr.building_id=me.building_id and tr.tenant_account_id=a.id and tr.category=d.category),0)$old$,
+ $new$where d.amount > 0$new$);
+ if position('where d.amount > 0' in v_def)=0 then raise exception 'Could not simplify archive debt guard'; end if;
+ execute v_def;
+end $$;
