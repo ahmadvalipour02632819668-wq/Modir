@@ -163,3 +163,9 @@ begin
  if position('برای آرشیو مستأجر' in v_def)=0 or position('v_old_occupancy' in v_def)=0 then raise exception 'Could not add tenant archive-only guard'; end if;
  execute v_def;
 end $$;
+
+
+-- These RPCs are authenticated manager operations; the token is validated by bm_admin.
+-- Do not expose them to anon.
+grant execute on function public.app_preview_tenant_exit_debts(uuid,uuid,text,date,integer,text,text,date,integer) to authenticated;
+grant execute on function public.app_transfer_tenant_exit_debt(uuid,uuid,text,text,date,integer) to authenticated;
