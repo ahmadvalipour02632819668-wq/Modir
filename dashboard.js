@@ -39,7 +39,7 @@ function billCard(r, rep) {
   const repairExpense = sumExpense('repair', ['پس‌انداز', 'تعمیر']);
   const chg = (Number(r.charge) || 0) + chargeExpense;
   const w = (Number(r.water) || 0) + waterExpense;
-  const g = Math.max(0, (Number(r.gas) || 0) + gasExpense - (r.occupancy === 'مستأجر' ? transferSum(tenantTransferRows, 'gas') : 0)) + (r.occupancy === 'مستأجر' ? 0 : incomingGas);
+  const g = Math.max(0, (Number(r.gas) || 0) + gasExpense - (r.occupancy === 'مستأجر' ? transferSum(tenantTransferRows, 'gas') : 0));
   const rep_amt = (Number(r.repair) || 0) + repairExpense;
   const park = Number(r.parking) || 0;
   const extraExpenses = displayExpenseItems.filter(x =>
