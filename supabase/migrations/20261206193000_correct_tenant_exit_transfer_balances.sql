@@ -70,3 +70,17 @@ begin
  execute v_def;
 end
 $m$;
+
+-- Qualify the transfer-table alias used by the tenant-side aggregation.
+do $m$
+declare v_def text;
+begin
+ v_def:=pg_get_functiondef('public.app_report(uuid,integer,integer)'::regprocedure);
+ v_def:=replace(v_def,
+ $old$from public.tenant_exit_debt_transfers
+   where building_id=me.building_id and tenant_account_id=a.id and exit_ym=v_ym;$old$,
+ $new$from public.tenant_exit_debt_transfers t
+   where t.building_id=me.building_id and t.tenant_account_id=a.id and t.exit_ym=v_ym;$new$);
+ execute v_def;
+end
+$m$;
