@@ -38,7 +38,7 @@ const modules = [
 if (!index.includes("./community.js?v=9")) fail("community.js cache version must match the current modal API");
 if (!index.includes('href="./app.css?v=3&release=20261204"')) fail("index.html must load the current app.css asset with the current release cache key");
 if (index.includes("./app.js")) fail("obsolete monolithic app.js reference remains");
-if (!index.includes("./finance.js?v=30&release=20261206")) fail("finance.js cache version must match the current finance code");
+if (!index.includes("./finance.js?v=31&release=20261206")) fail("finance.js cache version must match the current finance code");
 if (!index.includes("./management.js?v=31&release=20261206")) fail("management.js cache version must match the current tenant exit workflow");
 if (index.includes("<style>")) fail("application CSS must stay in app.css");
 if (index.includes("html2canvas")) fail("html2canvas must not block initial page loading");
@@ -53,7 +53,7 @@ if (JSON.stringify(actual) !== JSON.stringify(modules)) {
 if (!index.includes("function fetchText(url, timeoutMs, sameOrigin)") ||
     !index.includes("Promise.all(files.map(loadSource))") ||
     !index.includes("for (var i = 0; i < sources.length; i++)") ||
-    !index.includes("mirrorBase = 'https://cdn.jsdelivr.net/gh/ahmadvalipour02632819668-wq/Modir@452ac5dedefaed4014c8b4168c8cbf1b4ffaa571/'") ||
+    !index.includes("mirrorBase = 'https://cdn.jsdelivr.net/gh/ahmadvalipour02632819668-wq/Modir@96bef762b2bf01582a29d574bce5ce7b85a15cbd/'") ||
     !index.includes("connect-src 'self' https://cdn.jsdelivr.net")) {
   fail("application modules must download concurrently, execute in declared dependency order and use the pinned CDN fallback");
 }
