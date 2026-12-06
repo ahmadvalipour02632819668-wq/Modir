@@ -357,7 +357,10 @@ function reportColumnsFromRows(rows, transactions, ym) {
     .map(t => String(t.id)));
   const all = (rows || []).flatMap(reportRowExpenseItems);
   // Only current-month transactions are eligible; never fall back to historical expenses.
-  const source = all.filter(x => x.transaction_id != null && monthIds.has(String(x.transaction_id)));
+  const source = all.filter(x =>
+    (x.transfer_id != null) ||
+    (x.transaction_id != null && monthIds.has(String(x.transaction_id)))
+  );
   const groups = new Map();
   source.forEach(item => {
     const title = String(item.description || item.category_name || 'هزینه').trim();
