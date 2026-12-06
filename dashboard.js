@@ -7,50 +7,7 @@ function settlementStatus(amount, settled) {
     : '<span class="chip no">پرداخت نشده</span>';
 }
 function billCard(r, rep) {
-  // RPC JSON may arrive as an array or as a serialized JSON string; normalize before calculating shares.
-  let rawExpenses = r.expenses;
-  if (typeof rawExpenses === 'string') {
-    try { rawExpenses = JSON.parse(rawExpenses); } catch (_) { rawExpenses = []; }
-  }
-  const expenseItems = Array.isArray(rawExpenses)
-    ? rawExpenses
-    : Array.isArray(rawExpenses?.items) ? rawExpenses.items : [];
-  const debts = Array.isArray(r.debts) ? r.debts : null;
-  const incomingTransfers = (debts || []).filter(d => d.transferred_from_tenant === true);
-  const tenantTransferRows = (debts || []).filter(d => Number(d.transferred_amount) > 0);
-  const transferSum = (items, category) => items.filter(d => d.category === category).reduce((n,d) => n + Number(d.transferred_amount || d.amount || 0), 0);
-  const incomingGas = transferSum(incomingTransfers, 'gas');
-  const isExpenseFor = (x, category, words) => {
-    const key = String(x.category_name ?? x.category ?? '').trim().toLowerCase();
-    // Savings is a dedicated ledger category. Do not infer it from descriptions:
-    // independent expenses such as repair_pay may contain the word "تعمیر".
-    if (category === 'repair') return key === 'repair';
-    return key === category || words.some(word => String(x.description || '').includes(word));
-  };
-  const transferForExpense = id => tenantTransferRows.filter(d => d.category === 'expense:' + String(id)).reduce((n,d) => n + Number(d.transferred_amount || 0), 0);
-  const displayExpenseItems = expenseItems.map(x => ({ ...x, amount: Math.max(0, (Number(x.amount) || 0) - transferForExpense(x.transaction_id)) }));
-  const sumExpense = (category, words) => displayExpenseItems
-    .filter(x => isExpenseFor(x, category, words))
-    .reduce((sum, x) => sum + (Number(x.amount) || 0), 0);
-  const chargeExpense = sumExpense('charge', ['شارژ']);
-  // Use both report sources defensively: a zero/missing dedicated field must not hide a valid water share in expenses.
-  const waterExpense = Math.max(Number(r.water_expense) || 0, sumExpense('water', ['آب']));
-  const gasExpense = sumExpense('gas', ['گاز']);
-  const repairExpense = sumExpense('repair', ['پس‌انداز', 'تعمیر']);
-  const chg = (Number(r.charge) || 0) + chargeExpense;
-  const w = (Number(r.water) || 0) + waterExpense;
-  const g = Math.max(0, (Number(r.gas) || 0) + gasExpense - (r.occupancy === 'مستأجر' ? transferSum(tenantTransferRows, 'gas') : 0));
-  const rep_amt = (Number(r.repair) || 0) + repairExpense;
-  const park = Number(r.parking) || 0;
-  const extraExpenses = displayExpenseItems.filter(x =>
-    !isExpenseFor(x, 'charge', ['شارژ']) &&
-    !isExpenseFor(x, 'water', ['آب']) &&
-    !isExpenseFor(x, 'gas', ['گاز']) &&
-    !isExpenseFor(x, 'repair', ['پس‌انداز', 'تعمیر'])
-  );
-  const prev = Number(r.prev_debt) || 0;
-  const paid = Number(r.paid_this_month) || 0;
-  const rem = Math.max(0, (Number(r.remaining) || 0) - (r.occupancy === 'مستأجر' ? tenantTransferRows.reduce((n,d) => n + Number(d.transferred_amount || 0), 0) : 0));
+  const { expenseItems, debts, incomingTransfers, tenantTransferRows, transferSum, isExpenseFor, displayExpenseItems, extraExpenses, chg, w, g, rep_amt, park, prev, paid, rem } = billSummary(r);
 
   // Match Negin2: each bill category is settled only against payments recorded for that category.
   const hasOutstanding = category => !!debts && debts.some(d =>
@@ -122,10 +79,23 @@ function billCard(r, rep) {
   </div>`;
 }
 function reminderText(r, rep) {
-  return `${S.building} - واحد ${r.unit_no}\nصورتحساب ${rep.month_name} ${rep.year}:\n` +
-    `شارژ ${fmt(r.charge)} | آب ${fmt(r.water)} | گاز ${fmt(r.gas)} | پس‌انداز ${fmt(r.repair)}` +
-    (r.parking ? ` | پارکینگ ${fmt(r.parking)}` : '') +
-    `\nبدهی قبلی: ${fmt(r.prev_debt)}\nمانده قابل پرداخت: ${fmt(r.remaining)} تومان`;
+  const b = billSummary(r);
+  const lines = [
+    `${S.building} - واحد ${r.unit_no}`,
+    `صورتحساب ${rep.month_name} ${rep.year}`,
+    `شارژ ماهانه: ${fmt(b.chg)} تومان`,
+    `سهم قبض آب: ${fmt(b.w)} تومان`,
+    `سهم قبض گاز: ${fmt(b.g)} تومان`,
+    `پس‌انداز: ${fmt(b.rep_amt)} تومان`
+  ];
+  if (b.park > 0) lines.push(`پارکینگ: ${fmt(b.park)} تومان`);
+  b.extraExpenses.forEach(x => {
+    if (Number(x.amount) > 0) lines.push(`${x.description || x.category_name || 'هزینه تسهیمی'}: ${fmt(x.amount)} تومان`);
+  });
+  lines.push(`بدهی قبلی: ${fmt(b.prev)} تومان`);
+  lines.push(`پرداختی این ماه: ${fmt(b.paid)} تومان`);
+  lines.push(`مانده قابل پرداخت: ${fmt(b.rem)} تومان`);
+  return lines.join('\\n');
 }
 
 function reqTable(list, admin) {
