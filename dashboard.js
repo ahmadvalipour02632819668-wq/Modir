@@ -50,7 +50,7 @@ function billCard(r, rep) {
   );
   const prev = Number(r.prev_debt) || 0;
   const paid = Number(r.paid_this_month) || 0;
-  const rem = Number(r.remaining) || 0;
+  const rem = Math.max(0, (Number(r.remaining) || 0) - (r.occupancy === 'مستأجر' ? tenantTransferRows.reduce((n,d) => n + Number(d.transferred_amount || 0), 0) : 0));
 
   // Match Negin2: each bill category is settled only against payments recorded for that category.
   const hasOutstanding = category => !!debts && debts.some(d =>
