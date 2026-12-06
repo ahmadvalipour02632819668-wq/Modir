@@ -1,14 +1,13 @@
--- Keep tenant transferred obligations out of their remaining debt list.
--- Show transferred obligations on the owner's statement as unpaid, independently
--- of historical/general credits. No transaction rows are created or changed.
+-- Tenant transfers are accounting reallocations, not cash transactions.
+-- Remove transferred balances from tenant statements and append them as
+-- separately unpaid category-specific obligations on the owner's statement.
 do $patch$
 declare
-  v_def text;
-  v_tenant_adjust text := $tenant$
+ v_def text; v_start int; v_anchor int;
+ v_tenant text := $tenant$
   if me.occupancy = 'مستأجر' then
     with src as (
-      select e.value,e.ord,
-        coalesce((e.value->>'amount')::bigint,0) original_amount,
+      select e.value,e.ord,coalesce((e.value->>'amount')::bigint,0) original_amount,
         case
           when e.value->>'category' in ('charge','water','gas','parking') then
             coalesce((select sum(tr.amount) from public.tenant_exit_debt_transfers tr
@@ -34,7 +33,7 @@ declare
       filter(where amount_after>0),'[]'::jsonb) into raw_rows from adjusted;
   end if;
 $tenant$;
-  v_owner_append text := $owner$
+ v_owner text := $owner$
   if me.occupancy <> 'مستأجر' then
     for d in select tr.category,tr.amount,tr.description,tr.exit_ym
       from public.tenant_exit_debt_transfers tr
@@ -55,27 +54,29 @@ $tenant$;
     end loop;
   end if;
 $owner$;
-  v_admin_tenant text;
-  v_admin_owner text;
+ v_admin_tenant text; v_admin_owner text;
 begin
-  v_def:=pg_get_functiondef('public.app_get_user_debts(uuid,integer)'::regprocedure);
-  v_def:=replace(v_def,
-    'if me.occupancy = ''مستأجر'' then' || substring(v_def from position('if me.occupancy = ''مستأجر'' then' in v_def) + length('if me.occupancy = ''مستأجر'' then') for position('  end if;' in substring(v_def from position('if me.occupancy = ''مستأجر'' then' in v_def)) - length('if me.occupancy = ''مستأجر'' then')),
-    v_tenant_adjust);
-  v_def:=replace(v_def,'  return out_rows;',v_owner_append || E'\n  return out_rows;');
-  execute v_def;
+ v_def:=pg_get_functiondef('public.app_get_user_debts(uuid,integer)'::regprocedure);
+ v_anchor:=position('-- Apply all account credits to the oldest obligations first.' in v_def);
+ if v_anchor=0 then raise exception 'user debt anchor missing'; end if;
+ v_def:=left(v_def,v_anchor-1)||v_tenant||E'\n  '||substring(v_def from v_anchor);
+ v_anchor:=position('  return out_rows;' in v_def);
+ if v_anchor=0 then raise exception 'user debt return missing'; end if;
+ v_def:=left(v_def,v_anchor-1)||v_owner||E'\n  '||substring(v_def from v_anchor);
+ execute v_def;
 
-  v_admin_tenant:=replace(v_tenant_adjust,'me.occupancy','acc.occupancy');
-  v_admin_tenant:=replace(v_admin_tenant,'me.id','acc.id');
-  v_admin_owner:=replace(v_owner_append,'me.occupancy','acc.occupancy');
-  v_admin_owner:=replace(v_admin_owner,'me.id','acc.id');
-  v_admin_owner:=replace(v_admin_owner,'out_rows','rows');
-  v_def:=pg_get_functiondef('public.app_get_unit_account_debts_for_admin(uuid,integer,integer)'::regprocedure);
-  v_def:=replace(v_def,
-    'if acc.occupancy = ''مستأجر'' then' || substring(v_def from position('if acc.occupancy = ''مستأجر'' then' in v_def) + length('if acc.occupancy = ''مستأجر'' then') for position('  end if;' in substring(v_def from position('if acc.occupancy = ''مستأجر'' then' in v_def)) - length('if acc.occupancy = ''مستأجر'' then')),
-    v_admin_tenant);
-  v_def:=replace(v_def,'    accounts_json := accounts_json || jsonb_build_array(jsonb_build_object(',
-    v_admin_owner || E'\n    accounts_json := accounts_json || jsonb_build_array(jsonb_build_object(');
-  execute v_def;
+ v_admin_tenant:=replace(v_tenant,'me.occupancy','acc.occupancy');
+ v_admin_tenant:=replace(v_admin_tenant,'me.id','acc.id');
+ v_admin_owner:=replace(v_owner,'me.occupancy','acc.occupancy');
+ v_admin_owner:=replace(v_admin_owner,'me.id','acc.id');
+ v_admin_owner:=replace(v_admin_owner,'out_rows','rows');
+ v_def:=pg_get_functiondef('public.app_get_unit_account_debts_for_admin(uuid,integer,integer)'::regprocedure);
+ v_anchor:=position('-- Match app_report: all income for this unit/occupancy offsets the' in v_def);
+ if v_anchor=0 then raise exception 'admin debt anchor missing'; end if;
+ v_def:=left(v_def,v_anchor-1)||v_admin_tenant||E'\n    '||substring(v_def from v_anchor);
+ v_anchor:=position('    accounts_json := accounts_json || jsonb_build_array(jsonb_build_object(' in v_def);
+ if v_anchor=0 then raise exception 'admin account append missing'; end if;
+ v_def:=left(v_def,v_anchor-1)||v_admin_owner||E'\n    '||substring(v_def from v_anchor);
+ execute v_def;
 end
 $patch$;
