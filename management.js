@@ -56,7 +56,44 @@ function addAccountStandalone(units) {
   });
 }
 
+async function settleTenantAccountModal(acc){
+ const td=jalaliToday(),today=td.y+'/'+String(td.m).padStart(2,'0')+'/'+String(td.d).padStart(2,'0');
+ const m=window.ModirModal.open('<h2>تعیین بدهی و آرشیو مستأجر</h2><p class="sub">'+esc(acc.full_name)+' · واحد '+fa(acc.unit_no)+' · مستأجر</p><div class="grid g2">'+jalaliDatePicker('تاریخ خروج (شمسی)','',''+today+'','exit-date')+'</div><p class="sub">بدهی‌ها جداگانه نمایش داده می‌شوند. فقط با انتخاب مدیر به حساب مالک منتقل خواهند شد. تا تعیین تکلیف همه ردیف‌ها، آرشیو امکان‌پذیر نیست.</p><div id="exit-preview"><p class="sub">برای مشاهده بدهی‌ها، پیش‌نمایش را محاسبه کنید.</p></div><div style="display:flex;gap:8px;margin-top:16px"><button class="btn sf" id="exit-calc" style="flex:1">محاسبه بدهی‌ها</button><button class="btn lt" id="exit-close">انصراف</button></div>');
+ const q=s=>$(s,m);let args=null,lastPreview=null;
+ q('#exit-close').addEventListener('click',()=>window.ModirModal.close(m));
+ const normalizeDate=()=>q('#exit-date').value.trim().replace(/[۰-۹]/g,d=>'۰۱۲۳۴۵۶۷۸۹'.indexOf(d)).replace(/[٠-٩]/g,d=>'٠١٢٣٤٥٦٧٨٩'.indexOf(d));
+ const render= r=>{
+   lastPreview=r;const t=r.totals||{},items=r.debt_items||[],remaining=Number(r.debt_remaining_total)||0;
+   const rows=items.map(x=>'<div style="display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 0;border-bottom:1px solid var(--line)"><div style="min-width:0"><b>'+esc(x.title)+'</b><div class="sub" style="margin-top:4px">بدهی اولیه: '+fmt(x.amount)+' · منتقل‌شده: '+fmt(x.transferred)+'</div><div style="font-weight:800;color:'+(Number(x.remaining)>0?'var(--danger)':'var(--success)')+';margin-top:4px">مانده: '+fmt(x.remaining)+' تومان</div></div>'+(Number(x.remaining)>0?'<button type="button" class="btn sf sm" data-transfer-debt="'+esc(x.category)+'">انتقال به مالک</button>':'<span class="chip">تعیین تکلیف شد</span>')+'</div>').join('');
+   q('#exit-preview').innerHTML='<div class="card" style="background:var(--bg)"><h3>خلاصه تسویه</h3><div class="grid g2"><div>شارژ: <b>'+fmt(t.charge)+'</b></div><div>آب: <b>'+fmt(t.water)+'</b></div><div>گاز: <b>'+fmt(t.gas)+'</b></div><div>پس‌انداز: <b>'+fmt(t.saving)+'</b></div><div>پارکینگ: <b>'+fmt(t.parking)+'</b></div><div>سایر هزینه‌های ثابت: <b>'+fmt(t.fixed)+'</b></div><div>کل بدهی محاسبه‌شده: <b>'+fmt(r.total_due)+'</b></div><div>پرداخت‌های ثبت‌شده: <b>'+fmt(r.total_paid)+'</b></div></div><section style="margin-top:16px"><h3>بدهی‌های فعال مستأجر</h3>'+(rows||'<p class="sub">بدهی فعالی برای این حساب ثبت نشده است.</p>')+'</section><div style="margin-top:14px;padding:12px;border-radius:10px;background:var(--card);display:flex;justify-content:space-between;align-items:center"><b>مانده تعیین‌تکلیف‌نشده</b><b style="font-size:18px;color:'+(remaining>0?'var(--danger)':'var(--success)')+'">'+fmt(remaining)+' تومان</b></div>'+(r.legacy_payment_ambiguity?'<p style="color:var(--danger);font-size:12px">هشدار: بعضی پرداخت‌های قدیمی به حساب مشخصی متصل نیستند و برای تعیین تکلیف نهایی باید بررسی شوند.</p>':'')+(r.water_gas_population_estimate?'<p style="color:var(--danger);font-size:12px">توجه: سهم آب و گاز با تعداد نفرات ثبت‌شده فعلی سایر واحدها برآورد شده است.</p>':'')+'<div id="exit-confirm-error" role="alert" style="display:none;color:var(--danger);background:rgba(220,38,38,.08);padding:10px 12px;border-radius:8px;margin-top:10px;white-space:pre-wrap;font-size:13px"></div><button class="btn '+(remaining>0?'lt':'sf')+'" id="exit-confirm" '+(remaining>0?'disabled':'')+' style="width:100%;margin-top:12px">'+(remaining>0?'ابتدا تمام بدهی‌ها را تعیین تکلیف کنید':'تأیید و آرشیو حساب مستأجر')+'</button></div>';
+   q('#exit-confirm').addEventListener('click',async()=>{
+     if(!lastPreview||Number(lastPreview.debt_remaining_total)>0)return;
+     if(!await window.ModirModal.confirm('همه بدهی‌ها پرداخت یا به حساب مالک منتقل شده‌اند. حساب مستأجر آرشیو شود؟'))return;
+     const z=q('#exit-confirm');z.disabled=true;z.textContent='در حال آرشیو...';
+     try{const v=await T('app_confirm_account_exit',args);if(!v?.ok)throw new Error(v?.error||'آرشیو ناموفق بود');window.ModirModal.close(m);toast('حساب مستأجر با موفقیت آرشیو شد');go('units');}
+     catch(e){z.disabled=false;z.textContent='تأیید و آرشیو حساب مستأجر';const box=q('#exit-confirm-error');if(box){box.style.display='block';box.textContent='آرشیو انجام نشد: '+(e?.message||String(e));}console.error('tenant exit archive failed:',e);}
+   });
+ };
+ q('#exit-preview').addEventListener('click',async e=>{
+   const btn=e.target.closest('[data-transfer-debt]');if(!btn||!args)return;
+   const category=btn.getAttribute('data-transfer-debt');
+   const item=(lastPreview?.debt_items||[]).find(x=>x.category===category);if(!item||Number(item.remaining)<=0)return;
+   if(!await window.ModirModal.confirm('مبلغ '+fmt(item.remaining)+' تومان بابت «'+item.title+'» به حساب مالک همین واحد منتقل شود؟'))return;
+   btn.disabled=true;btn.textContent='در حال انتقال...';
+   try{const tr=await T('app_transfer_tenant_exit_debt',{p_account_id:acc.id,p_category:category,p_exit_date_jalali:args.p_exit_date_jalali,p_exit_date:args.p_exit_date,p_month_days:args.p_month_days});if(!tr?.ok)throw new Error(tr?.error||'انتقال انجام نشد');toast('بدهی به حساب مالک منتقل شد');const r=await T('app_preview_tenant_exit_debts',args);if(!r?.ok)throw new Error(r?.error||'به‌روزرسانی پیش‌نمایش ناموفق بود');render(r);}
+   catch(err){btn.disabled=false;btn.textContent='انتقال به مالک';const box=q('#exit-confirm-error');if(box){box.style.display='block';box.textContent='انتقال انجام نشد: '+(err?.message||String(err));}console.error('tenant debt transfer failed:',err);}
+ });
+ q('#exit-calc').addEventListener('click',async()=>{
+   const b=q('#exit-calc');b.disabled=true;b.textContent='در حال محاسبه...';
+   try{const date=normalizeDate(),p=date.split('/').map(Number);if(!/^[0-9]{4}\/(0[1-9]|1[0-2])\/(0[1-9]|[12][0-9]|3[01])$/.test(date))throw new Error('تاریخ خروج شمسی معتبر نیست');
+     args={p_account_id:acc.id,p_exit_date_jalali:date,p_exit_date:jalaliToGregorianDate(date),p_month_days:jalaliMonthDays(p[0],p[1]),p_next_occupancy:null,p_next_start_date_jalali:null,p_next_start_date:null,p_next_persons:null};
+     const r=await T('app_preview_tenant_exit_debts',args);if(!r?.ok)throw new Error(r?.error||'محاسبه انجام نشد');render(r);
+   }catch(e){showErr(e);}finally{b.disabled=false;b.textContent='محاسبه بدهی‌ها';}
+ });
+}
+
 async function settleAccountModal(acc){
+ if(acc.occupancy==='مستأجر'){await settleTenantAccountModal(acc);return;}
  const td=jalaliToday();const today=td.y+'/'+String(td.m).padStart(2,'0')+'/'+String(td.d).padStart(2,'0');
  const m=window.ModirModal.open('<h2>تسویه و آرشیو حساب</h2><p class="sub">'+esc(acc.full_name)+' · واحد '+fa(acc.unit_no)+' · '+esc(acc.occupancy)+'</p><div class="grid g2">'+jalaliDatePicker('تاریخ خروج (شمسی)','',''+today+'','exit-date')+'</div><p class="sub">شارژ، آب، گاز و پس‌انداز فقط در ماه خروج تا روز خروج محاسبه می‌شوند. پارکینگ و هزینه تعمیرات روزشمار نمی‌شوند.</p><div id="exit-preview"></div><div style="display:flex;gap:8px;margin-top:16px"><button class="btn sf" id="exit-calc" style="flex:1">محاسبه پیش‌نمایش</button><button class="btn lt" id="exit-close">انصراف</button></div>');
  const q=s=>$(s,m);let args=null;
