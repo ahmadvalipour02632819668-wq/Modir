@@ -365,13 +365,18 @@ function reportColumnsFromRows(rows, transactions, ym) {
     (x.transfer_id != null) ||
     (x.transaction_id != null && monthIds.has(String(x.transaction_id)))
   );
+  const transactionCategoryById = new Map((transactions || []).map(t => [String(t.id), String(t.category || '').toLowerCase()]));
   const groups = new Map();
   source.forEach(item => {
-    const title = String(item.description || item.category_name || 'هزینه').trim();
-    const normalized = title.replace(/[\s‌ـ]/g, '').toLowerCase();
+    const itemId = String(item.transfer_id ?? item.transaction_id);
+    const sourceCategory = transactionCategoryById.get(String(item.transaction_id)) || '';
+    // Keep repair and renovation costs in one shared report column.
+    const isRepair = ['repair_pay', 'building_repair', 'repair'].includes(sourceCategory) ||
+      /تعمیر|بازسازی/.test(String(item.description || item.category_name || ''));
+    const title = isRepair ? 'هزینه تعمیرات' : String(item.description || item.category_name || 'هزینه').trim();
+    const normalized = title.replace(/[\\s‌ـ]/g, '').toLowerCase();
     // Water and gas already have dedicated columns in the report.
     if (/قبضآب|آببها|قبضگاز|گازبها/.test(normalized)) return;
-    const itemId = String(item.transfer_id ?? item.transaction_id);
     const key = normalized || itemId;
     if (!groups.has(key)) groups.set(key, { ids: [], title });
     const group = groups.get(key);
