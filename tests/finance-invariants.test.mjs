@@ -92,7 +92,7 @@ test("report applies remaining carried-forward credit to shared expenses in dete
   assert.ok(source.includes("row?.credit_for_shared"));
   assert.ok(source.includes("const orderedItems = [...(sharedItems || [])].sort"));
   assert.ok(source.includes("offsets.shared[String(item.id)] = used"));
-  assert.ok(source.includes("reportCreditOffsets(r)"));
+  assert.ok(source.includes("reportCreditOffsets(r,shared)"));
 
   // Recurring categories are already offset by app_report; only the remaining credit
   // is allocated to shared one-off expenses, oldest transaction first.
