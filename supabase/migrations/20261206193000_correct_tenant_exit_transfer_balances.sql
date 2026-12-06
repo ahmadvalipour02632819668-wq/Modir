@@ -59,3 +59,14 @@ begin$new$);
  execute v_def;
 end
 $m$;
+-- The preview amount is already the remaining amount after transfer; do not subtract twice.
+do $m$
+declare v_def text;
+begin
+ v_def:=pg_get_functiondef('public.app_preview_tenant_exit_debts(uuid,uuid,text,date,integer,text,text,date,integer)'::regprocedure);
+ v_def:=replace(v_def,
+ $old$'remaining',greatest(d.amount-d.transferred,0)$old$,
+ $new$'remaining',greatest(d.amount,0)$new$);
+ execute v_def;
+end
+$m$;
