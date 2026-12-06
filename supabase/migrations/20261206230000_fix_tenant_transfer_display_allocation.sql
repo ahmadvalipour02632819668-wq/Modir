@@ -19,7 +19,7 @@ begin
           else 0 end transfer_amount
       from jsonb_array_elements(raw_rows) with ordinality e(value,ord)
       left join public.transactions tx on e.value->>'category' like 'expense:%'
-        and tx.id=(substring(e.value->>'category' from 9))::bigint
+        and tx.id=case when e.value->>'category' like 'expense:%' then (substring(e.value->>'category' from 9))::bigint else null end
     ), adjusted as (
       select s.value,s.ord,
         case
