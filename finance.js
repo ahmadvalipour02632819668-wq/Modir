@@ -242,7 +242,8 @@ function txModal(t, units) {
     }catch(e){showErr(e);}
   });
 }
-function reportCreditOffsets(row, sharedItems = []) {
+function reportCreditOffsets(row) {
+  const sharedItems = arguments[1] || [];
   // Recurring obligations have already consumed credit in app_report.
   // Use only the credit left after those obligations for shared expenses.
   let credit = Math.max(0, Number(row?.credit_for_shared) || 0);
