@@ -25,3 +25,18 @@ begin
  execute v_def;
 end
 $m$;
+-- Prevent the same tenant debt category from being transferred more than once.
+do $m$
+declare v_def text; v_old text; v_new text;
+begin
+ v_def:=pg_get_functiondef('public.app_transfer_tenant_exit_debt(uuid,uuid,text,text,date,integer)'::regprocedure);
+ v_old:=$old$v_amount:=greatest(v_due-v_paid,0);$old$;
+ v_new:=$new$v_amount:=greatest(v_due-v_paid-coalesce((
+    select sum(t.amount) from public.tenant_exit_debt_transfers t
+     where t.building_id=me.building_id and t.tenant_account_id=a.id
+       and t.category=p_category
+  ),0),0);$new$;
+ if position(v_old in v_def)=0 then raise exception 'transfer amount calculation not found'; end if;
+ execute replace(v_def,v_old,v_new);
+end
+$m$;
