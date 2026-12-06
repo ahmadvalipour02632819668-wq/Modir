@@ -15,6 +15,11 @@ function billCard(r, rep) {
   const expenseItems = Array.isArray(rawExpenses)
     ? rawExpenses
     : Array.isArray(rawExpenses?.items) ? rawExpenses.items : [];
+  const debts = Array.isArray(r.debts) ? r.debts : null;
+  const incomingTransfers = (debts || []).filter(d => d.transferred_from_tenant === true);
+  const tenantTransferRows = (debts || []).filter(d => Number(d.transferred_amount) > 0);
+  const transferSum = (items, category) => items.filter(d => d.category === category).reduce((n,d) => n + Number(d.transferred_amount || d.amount || 0), 0);
+  const incomingGas = transferSum(incomingTransfers, 'gas');
   const isExpenseFor = (x, category, words) => {
     const key = String(x.category_name ?? x.category ?? '').trim().toLowerCase();
     // Savings is a dedicated ledger category. Do not infer it from descriptions:
@@ -22,7 +27,9 @@ function billCard(r, rep) {
     if (category === 'repair') return key === 'repair';
     return key === category || words.some(word => String(x.description || '').includes(word));
   };
-  const sumExpense = (category, words) => expenseItems
+  const transferForExpense = id => tenantTransferRows.filter(d => d.category === 'expense:' + String(id)).reduce((n,d) => n + Number(d.transferred_amount || 0), 0);
+  const displayExpenseItems = expenseItems.map(x => ({ ...x, amount: Math.max(0, (Number(x.amount) || 0) - transferForExpense(x.transaction_id)) }));
+  const sumExpense = (category, words) => displayExpenseItems
     .filter(x => isExpenseFor(x, category, words))
     .reduce((sum, x) => sum + (Number(x.amount) || 0), 0);
   const chargeExpense = sumExpense('charge', ['شارژ']);
@@ -32,10 +39,10 @@ function billCard(r, rep) {
   const repairExpense = sumExpense('repair', ['پس‌انداز', 'تعمیر']);
   const chg = (Number(r.charge) || 0) + chargeExpense;
   const w = (Number(r.water) || 0) + waterExpense;
-  const g = (Number(r.gas) || 0) + gasExpense;
+  const g = Math.max(0, (Number(r.gas) || 0) + gasExpense - (r.occupancy === 'مستأجر' ? transferSum(tenantTransferRows, 'gas') : 0)) + (r.occupancy === 'مستأجر' ? 0 : incomingGas);
   const rep_amt = (Number(r.repair) || 0) + repairExpense;
   const park = Number(r.parking) || 0;
-  const extraExpenses = expenseItems.filter(x =>
+  const extraExpenses = displayExpenseItems.filter(x =>
     !isExpenseFor(x, 'charge', ['شارژ']) &&
     !isExpenseFor(x, 'water', ['آب']) &&
     !isExpenseFor(x, 'gas', ['گاز']) &&
@@ -46,7 +53,6 @@ function billCard(r, rep) {
   const rem = Number(r.remaining) || 0;
 
   // Match Negin2: each bill category is settled only against payments recorded for that category.
-  const debts = Array.isArray(r.debts) ? r.debts : null;
   const hasOutstanding = category => !!debts && debts.some(d =>
     Number(d.amount) > 0 && (
       d.category === category ||
@@ -66,13 +72,13 @@ function billCard(r, rep) {
     String(d.category_name || '').trim() === String(title || '').trim()
   );
   const categoryStatus = (amount, category, fallback) =>
-    settlementStatus(amount, debts ? !hasOutstanding(category) : fallback);
+    settlementStatus(amount, incomingTransfers.some(d => d.category === category) ? false : (debts ? !hasOutstanding(category) : fallback));
   const chargeStatus = categoryStatus(chg, 'charge', r.ok_charge);
   const waterStatus = categoryStatus(w, 'water', r.ok_water);
   const gasStatus = categoryStatus(g, 'gas', r.ok_gas);
   const repairStatus = categoryStatus(rep_amt, 'repair', r.ok_repair);
   const parkingStatus = categoryStatus(park, 'parking', r.ok_parking);
-  const extraSettlements = extraExpenses.map(item => ({ item }));
+  const extraSettlements = extraExpenses.map(item => ({ item, transferred: incomingTransfers.some(d => d.category === 'repair' && Number(d.amount) === Number(item.amount)) }));
 
   return `
   <div class="card" style="padding:0;overflow:hidden">
@@ -107,7 +113,7 @@ function billCard(r, rep) {
         <span>${repairStatus}</span>
       </div>
       ${park > 0 ? `<div style="display:flex;justify-content:space-between;align-items:center;padding:12px 0;border-bottom:1px dashed var(--line)"><span>اجاره پارکینگ: <b>${money(park)}</b> تومان</span><span>${parkingStatus}</span></div>` : ''}
-      ${extraSettlements.map(({item:x}) => { const outstanding = x.obligation_id != null ? hasFixedOutstanding(x.obligation_id) : (x.transaction_id == null && x.description ? hasFixedOutstanding(x.description) : hasExpenseOutstanding(x.transaction_id)); return `<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding:12px 0;border-bottom:1px dashed var(--line)"><span>${esc(x.description || x.category_name || 'هزینه تسهیمی')}: <b>${money(x.amount)}</b> تومان</span><span>${settlementStatus(x.amount, debts ? !outstanding : Number(r.remaining) <= 0)}</span></div>`; }).join('')}
+      ${extraSettlements.map(({item:x,transferred}) => { const outstanding = x.obligation_id != null ? hasFixedOutstanding(x.obligation_id) : (x.transaction_id == null && x.description ? hasFixedOutstanding(x.description) : hasExpenseOutstanding(x.transaction_id)); return `<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding:12px 0;border-bottom:1px dashed var(--line)"><span>${esc(x.description || x.category_name || 'هزینه تسهیمی')}: <b>${money(x.amount)}</b> تومان</span><span>${settlementStatus(x.amount, transferred ? false : (debts ? !outstanding : Number(r.remaining) <= 0))}</span></div>`; }).join('')}
     </div>
     <div style="background:var(--bg);padding:20px 24px;display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:16px;border-top:1px solid var(--line)";color:#000">
       <div><small style="color:var(--muted);display:block">بدهی قبلی</small><b style="color:#000">${money(prev)}</b> <span style="color:#000">تومان</span></div>
