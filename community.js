@@ -650,9 +650,23 @@ function replyModal(r) {
   async function viewPay(el) {
   ModirAlertUi.markAlertPrefixSeen('payment:');
   const admin = S.me.is_admin; const list = await T('app_get_payment_requests'); const pending = list.filter(p => p.status === 'pending');
-  el.innerHTML = `<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:24px;gap:12px;flex-wrap:wrap"><div><h1>${admin ? 'بررسی پرداخت‌ها' : 'پرداخت بدهی'}</h1><p class="sub" style="margin:0">${admin ? 'پرداخت‌های منتظر تایید شما' : 'پرداخت خود را ثبت کنید.'}</p></div>${admin ? '' : '<button class="btn sf" id="np">ثبت پرداخت جدید</button>'}</div>${admin ? `<h2>منتظر تایید (${fa(pending.length)})</h2>${ModirDashboard.reqTable(pending, true)}<h2 style="margin-top:28px">سابقه</h2>${ModirDashboard.reqTable(list.filter(p => p.status !== 'pending'), true)}` : ModirDashboard.reqTable(list, false)}`;
+  el.innerHTML = `<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:24px;gap:12px;flex-wrap:wrap"><div><h1>${admin ? 'بررسی پرداخت‌ها' : 'پرداخت بدهی'}</h1><p class="sub" style="margin:0">${admin ? 'پرداخت‌های منتظر تایید شما' : 'پرداخت خود را ثبت کنید.'}</p></div>${admin ? '' : '<button class="btn sf" id="np">ثبت پرداخت جدید</button>'}</div>${admin ? `<h2>منتظر تایید (${fa(pending.length)})</h2>${ModirDashboard.reqTable(pending, true)}<h2 style="margin-top:28px">سابقه</h2>${ModirDashboard.reqTable(list.filter(p => p.status !== 'pending'), true, true)}` : ModirDashboard.reqTable(list, false)}`;
   $('#np')?.addEventListener('click', async () => { const rep = await T('app_report', { p_year: S.y, p_month: S.m }); const r = rep.rows[0]; payModal(r); });
-  $$('[data-ap]').forEach(b => b.addEventListener('click', () => approveModal(list.find(p => p.id == b.dataset.ap))));
+  $('[data-ap]').forEach(b => b.addEventListener('click', () => approveModal(list.find(p => p.id == b.dataset.ap))));
+  $('[data-reopen-payment]').forEach(b => b.addEventListener('click', async () => {
+    const request = list.find(p => String(p.id) === b.dataset.reopenPayment);
+    if (!request || request.status !== 'approved') return;
+    const reason = await window.ModirModal.prompt('دلیل لغو تأیید این پرداخت را بنویسید (حداقل ۵ نویسه):');
+    if (reason === null) return;
+    if (reason.trim().length < 5) { toast('دلیل لغو تأیید باید حداقل ۵ نویسه باشد', true); return; }
+    if (!await window.ModirModal.confirm('تأیید پرداخت این واحد لغو شود؟ مبلغ از صندوق برگردانده می‌شود، بدهی واحد دوباره محاسبه می‌شود و درخواست به «منتظر تأیید» برمی‌گردد. سابقه مالی حذف نمی‌شود.')) return;
+    b.disabled = true;
+    try {
+      await T('app_admin_reopen_approved_payment', { p_id: Number(request.id), p_reason: reason.trim() });
+      toast('تأیید لغو شد؛ درخواست به فهرست پرداخت‌های منتظر تأیید برگشت');
+      go('pay');
+    } catch (e) { showErr(e); b.disabled = false; }
+  }));
 }
 
 function approveModal(p) {
