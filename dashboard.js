@@ -68,8 +68,15 @@ function billCard(r, rep) {
     Number(d.amount) > 0 && String(d.category || '').startsWith('fixed:') &&
     String(d.category_name || '').trim() === String(title || '').trim()
   );
-  const categoryStatus = (amount, category, fallback) =>
-    settlementStatus(amount, incomingTransfers.some(d => d.category === category) ? false : (debts ? !hasOutstanding(category) : fallback));
+  const categoryStatus = (amount, category, fallback) => {
+    // Match the monthly report: app_report's ok_* flags are authoritative
+    // for recurring categories. The debt list is only a fallback for older
+    // responses that do not include an explicit boolean status.
+    const settled = incomingTransfers.some(d => d.category === category)
+      ? false
+      : (typeof fallback === 'boolean' ? fallback : (debts ? !hasOutstanding(category) : false));
+    return settlementStatus(amount, settled);
+  };
   const chargeStatus = categoryStatus(chg, 'charge', r.ok_charge);
   const waterStatus = categoryStatus(w, 'water', r.ok_water);
   const gasStatus = categoryStatus(g, 'gas', r.ok_gas);
