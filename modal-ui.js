@@ -36,15 +36,16 @@ function askDialog({ title, message, kind = 'confirm', value = '', placeholder =
       if (settled) return;
       settled = true;
       window.removeEventListener('popstate', onBack);
-      if (modal.isConnected) {
-        // Remove the dialog synchronously before resolving the promise.
-        // history.back() only cleans up the modal URL/state; it must not be
-        // responsible for removing the visible overlay.
-        const hasModalHistory = !!history.state?.modal;
-        modal.remove();
-        if (hasModalHistory) history.back();
+      const hasModalHistory = modal.isConnected && !!history.state?.modal;
+      if (modal.isConnected) modal.remove();
+      if (hasModalHistory) {
+        // Wait for the history transition before resolving. Callers may open
+        // the next dialog immediately after this promise resolves.
+        window.addEventListener('popstate', () => resolve(result), { once: true });
+        history.back();
+      } else {
+        resolve(result);
       }
-      resolve(result);
     };
     const onBack = () => { if (!settled) { settled = true; resolve(kind === 'confirm' ? false : null); } };
     window.addEventListener('popstate', onBack, { once: true });
