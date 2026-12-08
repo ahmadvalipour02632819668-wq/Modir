@@ -1,5 +1,5 @@
 \set ON_ERROR_STOP on
-SELECT plan(26);
+SELECT plan(30);
 
 SELECT has_table('public','payment_corrections','audit table exists');
 SELECT has_column('public','payment_corrections','original_transaction_id','stores original payment');
@@ -72,4 +72,25 @@ SELECT is(
   1::bigint,
   'rejected edge cases create no reversal transactions'
 );
-SELECT * FROM finish();
+
+SELECT is(
+  (public.app_admin_reopen_approved_payment('11111111-1111-4111-8111-111111111111',4,'تأیید اشتباه') ->> 'status'),
+  'pending',
+  'reopening an approved payment returns its request to pending'
+);
+SELECT is(
+  (SELECT status FROM public.payment_requests WHERE id=9004),
+  'pending',
+  'payment request status is reset to pending'
+);
+SELECT is(
+  (SELECT payment_request_id FROM public.transactions WHERE id=4),
+  NULL::bigint,
+  'original ledger row is detached so the request can be approved again'
+);
+SELECT is(
+  (SELECT count(*)::bigint FROM public.payment_corrections WHERE original_transaction_id=4),
+  1::bigint,
+  'reopening creates an immutable correction audit record'
+);
+\nSELECT * FROM finish();
