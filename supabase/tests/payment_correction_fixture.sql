@@ -47,7 +47,10 @@ CREATE TABLE public.payment_requests (
   year integer NOT NULL,
   month integer NOT NULL,
   category text NOT NULL,
-  amount bigint NOT NULL
+  amount bigint NOT NULL,
+  admin_note text,
+  reviewed_by uuid,
+  reviewed_at timestamptz
 );
 
 CREATE OR REPLACE FUNCTION public.bm_admin(p_token uuid)
