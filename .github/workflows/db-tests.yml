@@ -39,13 +39,20 @@ jobs:
           psql -h localhost -U supabase_admin -d modir_test -v ON_ERROR_STOP=1 -f supabase/tests/payment_correction_fixture.sql
           psql -h localhost -U supabase_admin -d modir_test -v ON_ERROR_STOP=1 -f supabase/tests/payment_correction_exit_preview_fixture.sql
           psql -h localhost -U supabase_admin -d modir_test -v ON_ERROR_STOP=1 -f supabase/migrations/20261117195550_apply_payment_corrections_to_account_exit_preview.sql
+          set +e
           test_output="$(psql -X -h localhost -U supabase_admin -d modir_test -v ON_ERROR_STOP=1 -f supabase/tests/payment_correction_schema.test.sql 2>&1)"
+          test_status=$?
+          set -e
           printf '%s\n' "$test_output"
+          if [ "$test_status" -ne 0 ]; then
+            echo "pgTAP execution failed with exit code $test_status."
+            exit "$test_status"
+          fi
           if printf '%s\n' "$test_output" | grep -Eq 'not ok [0-9]+|# Looks like you failed'; then
             echo "pgTAP reported failed assertions."
             exit 1
           fi
-          if ! printf '%s\n' "$test_output" | grep -q '1..26'; then
+          if ! printf '%s\n' "$test_output" | grep -q '1..30'; then
             echo "pgTAP plan output missing; refusing to pass."
             exit 1
           fi
