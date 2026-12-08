@@ -74,7 +74,7 @@ SELECT is(
 );
 
 SELECT is(
-  (public.app_admin_reopen_approved_payment('11111111-1111-4111-8111-111111111111',4,'تأیید اشتباه') ->> 'status'),
+  (public.app_admin_reopen_approved_payment('11111111-1111-4111-8111-111111111111',9004,'تأیید اشتباه') ->> 'status'),
   'pending',
   'reopening an approved payment returns its request to pending'
 );
