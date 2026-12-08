@@ -138,7 +138,7 @@ function reminderText(r, rep) {
   return lines.join('\\n');
 }
 
-function reqTable(list, admin) {
+function reqTable(list, admin, allowReopen = false) {
   if (!list || !list.length) return `<p class="sub">موردی نیست</p>`;
   const st = s => s === 'approved' ? '<span class="chip ok">تایید شد</span>' : s === 'rejected' ? '<span class="chip no">رد شد</span>' : '<span class="chip pd">منتظر تایید</span>';
   return `<div class="tbl-wrap" style="border:1px solid var(--line)"><table><thead><tr>
@@ -149,7 +149,7 @@ function reqTable(list, admin) {
       <td>${MONTHS[p.month - 1]} ${fa(p.year)}</td>
       <td>${money(p.amount)}</td>
       <td>${st(p.status)}</td>
-      <td>${admin && p.status === 'pending' ? `<button class="btn sm" data-ap="${p.id}">بررسی</button>` : ''}</td>
+      <td>${admin && p.status === 'pending' ? `<button class="btn sm" data-ap="${p.id}">بررسی</button>` : (admin && allowReopen && p.status === 'approved' ? `<button class="btn rd sm" data-reopen-payment="${p.id}">لغو تأیید</button>` : '')}</td>
     </tr>`).join('')}
   </tbody></table></div>`;
 }
