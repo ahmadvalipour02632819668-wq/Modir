@@ -93,4 +93,5 @@ SELECT is(
   1::bigint,
   'reopening creates an immutable correction audit record'
 );
-\nSELECT * FROM finish();
+
+SELECT * FROM finish();
