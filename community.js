@@ -669,8 +669,41 @@ function replyModal(r) {
   }));
 }
 
-function approveModal(p) {
-  const m = window.ModirModal.open(`<h2>تایید پرداخت واحد ${fa(p.unit_no)}</h2><p class="sub">${esc(p.full_name || '')} · بابت ${esc(CATS[p.category] || p.category)} · ${MONTHS[p.month-1]} ${fa(p.year)}</p>${p.receipt_image ? `<div style="margin-bottom:16px;text-align:center"><img src="${esc(p.receipt_image)}" style="max-width:100%;max-height:300px;border-radius:12px;border:1px solid var(--line)"></div>` : `<div class="card" style="background:var(--bg);margin-bottom:16px;text-align:center;color:var(--muted)">تصویری بارگذاری نشده است</div>`}<div class="grid g2"><label class="f">مبلغ تاییدی (تومان)<input id="ap-a" value="${fmt(p.amount)}" inputmode="numeric"></label><label class="f">یادداشت<input id="ap-n"></label></div><div style="margin-top:20px;display:flex;gap:10px"><button class="btn" id="ap-go" style="flex:1">تایید و ثبت</button><button class="btn rd" id="ap-rj">رد کردن</button></div>`);
+async function approveModal(p) {
+  // Dynamic expense debts use expense:<transaction_id>. Resolve the original
+  // expense title from the same month's report instead of exposing the DB ID.
+  let expenseTitle = '';
+  const categoryCode = String(p.category || '');
+  if (categoryCode.startsWith('expense:')) {
+    const expenseId = categoryCode.slice('expense:'.length);
+    try {
+      const report = await T('app_report', { p_year: Number(p.year), p_month: Number(p.month) });
+      const rows = Array.isArray(report?.rows) ? report.rows : [];
+      const matchingRows = [
+        ...rows.filter(row => String(row.account_id || '') === String(p.account_id || '')),
+        ...rows.filter(row => Number(row.unit_no) === Number(p.unit_no))
+      ];
+      for (const row of matchingRows) {
+        let items = row?.expenses;
+        if (typeof items === 'string') {
+          try { items = JSON.parse(items); } catch (_) { items = []; }
+        }
+        if (!Array.isArray(items) && Array.isArray(items?.items)) items = items.items;
+        if (!Array.isArray(items)) continue;
+        const item = items.find(x =>
+          String(x.transaction_id ?? x.expense_id ?? x.id ?? '') === expenseId
+        );
+        const title = String(item?.description || item?.title || item?.category_name || '').trim();
+        if (title) { expenseTitle = title; break; }
+      }
+    } catch (error) {
+      console.warn('Could not resolve payment expense title:', error);
+    }
+  }
+  const paymentCategoryLabel = expenseTitle || (
+    categoryCode.startsWith('expense:') ? 'هزینه ساختمان' : (CATS[p.category] || categoryCode || 'هزینه ساختمان')
+  );
+  const m = window.ModirModal.open(`<h2>تایید پرداخت واحد ${fa(p.unit_no)}</h2><p class="sub">${esc(p.full_name || '')} · بابت ${esc(paymentCategoryLabel)} · ${MONTHS[p.month-1]} ${fa(p.year)}</p>${p.receipt_image ? `<div style="margin-bottom:16px;text-align:center"><img src="${esc(p.receipt_image)}" style="max-width:100%;max-height:300px;border-radius:12px;border:1px solid var(--line)"></div>` : `<div class="card" style="background:var(--bg);margin-bottom:16px;text-align:center;color:var(--muted)">تصویری بارگذاری نشده است</div>`}<div class="grid g2"><label class="f">مبلغ تاییدی (تومان)<input id="ap-a" value="${fmt(p.amount)}" inputmode="numeric"></label><label class="f">یادداشت<input id="ap-n"></label></div><div style="margin-top:20px;display:flex;gap:10px"><button class="btn" id="ap-go" style="flex:1">تایید و ثبت</button><button class="btn rd" id="ap-rj">رد کردن</button></div>`);
   attachNumericInputIn(m, '#ap-a');
   $('#ap-rj', m).addEventListener('click', async () => { const note = await window.ModirModal.prompt('دلیل رد:') ?? null; if (note === null) return; try { await T('app_admin_review_payment', { p_id: p.id, p_approve: false, p_admin_note: note }); await window.ModirPush.send('payment_reviewed', 'نتیجه بررسی پرداخت', 'پرداخت شما رد شد. ' + note, p.account_id); window.ModirModal.close(m); toast('رد شد'); go('pay'); } catch (e) { showErr(e); } });
   $('#ap-go', m).addEventListener('click', async () => {
@@ -681,7 +714,7 @@ function approveModal(p) {
         return;
       }
       await T('app_admin_review_payment', { p_id: p.id, p_approve: true, p_amount: approvedAmount, p_admin_note: $('#ap-n', m).value });
-      window.ModirBale.send(`✅ پرداخت تایید شد:\n\n👤 واحد ${p.unit_no} - ${p.full_name}\n💰 مبلغ: ${fmt(approvedAmount)} تومان\n📅 بابت: ${CATS[p.category] || p.category} - ${MONTHS[p.month-1]} ${p.year}`);
+      window.ModirBale.send(`✅ پرداخت تایید شد:\n\n👤 واحد ${p.unit_no} - ${p.full_name}\n💰 مبلغ: ${fmt(approvedAmount)} تومان\n📅 بابت: ${paymentCategoryLabel} - ${MONTHS[p.month-1]} ${p.year}`);
       await window.ModirPush.send('payment_reviewed', 'پرداخت شما تایید شد', 'پرداخت ' + fmt(p.amount) + ' تومان تایید شد.', p.account_id);
       window.ModirModal.close(m); toast('تایید شد'); go('pay');
     } catch (e) { showErr(e); }
