@@ -700,9 +700,19 @@ async function approveModal(p) {
       console.warn('Could not resolve payment expense title:', error);
     }
   }
-  const paymentCategoryLabel = expenseTitle || (
-    categoryCode.startsWith('expense:') ? 'هزینه ساختمان' : (CATS[p.category] || categoryCode || 'هزینه ساختمان')
-  );
+  let paymentCategoryLabel = expenseTitle || (CATS[p.category] || categoryCode);
+  if (categoryCode.startsWith('expense:') && !expenseTitle) {
+    // Never expose an internal expense ID or substitute a generic label.
+    // Ask the manager for the exact expense title before opening approval.
+    while (!paymentCategoryLabel || paymentCategoryLabel === categoryCode || !paymentCategoryLabel.trim()) {
+      const enteredTitle = await window.ModirModal.prompt(
+        `عنوان دقیق هزینه برای واحد ${p.unit_no} در ${MONTHS[p.month-1]} ${fa(p.year)} پیدا نشد. لطفاً عنوان واقعی هزینه را وارد کنید:`
+      );
+      if (enteredTitle === null || enteredTitle === undefined) return;
+      paymentCategoryLabel = String(enteredTitle).trim();
+      if (!paymentCategoryLabel) toast('وارد کردن عنوان هزینه الزامی است', true);
+    }
+  }
   const m = window.ModirModal.open(`<h2>تایید پرداخت واحد ${fa(p.unit_no)}</h2><p class="sub">${esc(p.full_name || '')} · بابت ${esc(paymentCategoryLabel)} · ${MONTHS[p.month-1]} ${fa(p.year)}</p>${p.receipt_image ? `<div style="margin-bottom:16px;text-align:center"><img src="${esc(p.receipt_image)}" style="max-width:100%;max-height:300px;border-radius:12px;border:1px solid var(--line)"></div>` : `<div class="card" style="background:var(--bg);margin-bottom:16px;text-align:center;color:var(--muted)">تصویری بارگذاری نشده است</div>`}<div class="grid g2"><label class="f">مبلغ تاییدی (تومان)<input id="ap-a" value="${fmt(p.amount)}" inputmode="numeric"></label><label class="f">یادداشت<input id="ap-n"></label></div><div style="margin-top:20px;display:flex;gap:10px"><button class="btn" id="ap-go" style="flex:1">تایید و ثبت</button><button class="btn rd" id="ap-rj">رد کردن</button></div>`);
   attachNumericInputIn(m, '#ap-a');
   $('#ap-rj', m).addEventListener('click', async () => { const note = await window.ModirModal.prompt('دلیل رد:') ?? null; if (note === null) return; try { await T('app_admin_review_payment', { p_id: p.id, p_approve: false, p_admin_note: note }); await window.ModirPush.send('payment_reviewed', 'نتیجه بررسی پرداخت', 'پرداخت شما رد شد. ' + note, p.account_id); window.ModirModal.close(m); toast('رد شد'); go('pay'); } catch (e) { showErr(e); } });
