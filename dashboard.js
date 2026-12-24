@@ -17,8 +17,14 @@ function billSummary(r) {
   const currentDebts = (debts || []).filter(d => Number(d.ym) === billPeriod && Number(d.amount) > 0);
   const ownCurrentDebts = currentDebts.filter(d => !(r.occupancy === 'مستأجر' && d.transferred_from_tenant === true));
   const txExpenses = Array.isArray(r.billExpenseItems) ? r.billExpenseItems : [];
-  // Only expenses attached to a transaction in this period are billable.
-  const expenseItems = txExpenses;
+  // A transaction's posting month can differ from the obligation month.
+  // When debt rows identify the obligation period, they take precedence over tx.ym.
+  const ownDebtsForPeriod = (debts || []).filter(d => !(r.occupancy === 'مستأجر' && d.transferred_from_tenant === true));
+  const expenseDebtRows = id => ownDebtsForPeriod.filter(d => d.category === 'expense:' + String(id));
+  const expenseItems = txExpenses.filter(x => {
+    const matches = expenseDebtRows(x.transaction_id);
+    return !matches.length || matches.some(d => Number(d.ym) === billPeriod);
+  });
   const incomingTransfers = (debts || []).filter(d => d.transferred_from_tenant === true);
   const tenantTransferRows = (debts || []).filter(d => Number(d.transferred_amount) > 0);
   const transferSum = (items, category) => items.filter(d => d.category === category).reduce((n,d) => n + Number(d.transferred_amount || d.amount || 0), 0);
@@ -63,7 +69,8 @@ function billCard(r, rep) {
   const billPeriod = Number(rep.year || S.y) * 100 + Number(rep.month || S.m);
   // Match account obligations, not the manager's payment of the building bill.
   const ownDebts = (debts || []).filter(d => !(r.occupancy === 'مستأجر' && d.transferred_from_tenant === true));
-  const exactExpenseDebt = id => ownDebts.filter(d => d.category === 'expense:' + String(id));
+  // Status uses only obligations from the displayed month, never a zero balance from an older month.
+  const exactExpenseDebt = id => ownDebts.filter(d => d.category === 'expense:' + String(id) && Number(d.ym) === billPeriod);
   const currentCategoryDebt = category => ownDebts.filter(d => Number(d.ym) === billPeriod && d.category === category);
   const outstanding = list => list.some(d => Number(d.amount) > 0);
   const verified = list => Array.isArray(debts) && list.length > 0;
