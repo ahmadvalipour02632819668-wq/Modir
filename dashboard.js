@@ -54,7 +54,12 @@ function billSummary(r) {
     !isExpenseFor(x, 'gas', ['گاز']) &&
     !isExpenseFor(x, 'repair', ['پس‌انداز', 'تعمیر'])
   );
-  const prev = Number(r.prev_debt) || 0;
+  // Previous debt is the outstanding balance owned by this account before the displayed month.
+  // Use the same tenant-transfer exclusion as the payable balance, never the unscoped report aggregate.
+  const prev = debts
+    ? ownDebtsForPeriod.filter(d => Number(d.ym) > 0 && Number(d.ym) < billPeriod)
+        .reduce((n,d) => n + Math.max(0, Number(d.amount) || 0), 0)
+    : null;
   const paid = Number(r.paid_this_month) || 0;
   // The payment dialog and bill must use the same account-scoped debt rows.
   // The tenant's report aggregate can include a transferred owner obligation.
@@ -127,7 +132,7 @@ function billCard(r, rep) {
       ${extraSettlements.map(({item:x,status}) => `<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding:12px 0;border-bottom:1px dashed var(--line)"><span>${esc(x.description || x.category_name || 'هزینه تسهیمی')}: <b>${money(x.amount)}</b> تومان</span><span>${status}</span></div>`).join('')}
     </div>
     <div style="background:var(--bg);padding:20px 24px;display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:16px;border-top:1px solid var(--line)";color:#000">
-      <div><small style="color:var(--muted);display:block">بدهی قبلی</small><b style="color:#000">${money(prev)}</b> <span style="color:#000">تومان</span></div>
+      <div><small style="color:var(--muted);display:block">بدهی قبلی</small><b style="color:#000">${prev === null ? '—' : money(prev)}</b> <span style="color:#000">تومان</span></div>
       <div><small style="color:var(--muted);display:block">پرداختی این ماه</small><b style="color:#000">${money(paid)}</b> <span style="color:#000">تومان</span></div>
     </div>
   </div>`;
