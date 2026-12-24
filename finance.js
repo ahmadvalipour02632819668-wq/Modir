@@ -423,6 +423,22 @@ function reportExpensePaymentStatus(row, column, transactions, ym, sharedItems) 
   return { amount: due, complete, partial: !complete && covered > 0 };
 }
 
+// Tenant report balances must use the same post-transfer debt statement as the bill.
+async function reconcileReportTenantBalances(rep, ym) {
+  const rows = rep?.rows || [];
+  const tenants = rows.filter(r => r.occupancy === 'مستأجر');
+  const results = await Promise.all(tenants.map(r => T('app_get_unit_account_debts_for_admin', {
+    p_unit_no: Number(r.unit_no), p_today_ym: Number(ym)
+  })));
+  tenants.forEach((r,i) => {
+    const accounts = Array.isArray(results[i]) ? results[i] : [];
+    const account = accounts.find(a => String(a.account_id) === String(r.account_id));
+    if (!account || !Array.isArray(account.debts)) throw new Error('بدهی حساب مستأجر برای گزارش تأیید نشد');
+    const debts = account.debts.filter(d => Number(d.amount) > 0);
+    r.prev_debt = debts.filter(d => Number(d.ym) < Number(ym)).reduce((n,d)=>n+Number(d.amount),0);
+    r.remaining = debts.reduce((n,d)=>n+Number(d.amount),0);
+  });
+}
 async function viewReport(el) {
   if (S.reportMode === 'range') {
     const fromY=Number(S.rangeFromYear||S.y), fromM=Number(S.rangeFromMonth||S.m), toY=Number(S.rangeToYear||S.y), toM=Number(S.rangeToMonth||S.m);
@@ -444,6 +460,7 @@ async function viewReport(el) {
         const pieces=[];let y=fy,m=fm;
         while(y*100+m<=ty*100+tm){
           const [rep,tx]=await Promise.all([T('app_report',{p_year:y,p_month:m}),T('app_get_transactions',{p_year:y,p_month:m,p_unit:null})]);
+          await reconcileReportTenantBalances(rep,y*100+m);
           const expenseColumns=reportColumnsFromRows(rep.rows,tx,y*100+m); 
           const rows=(rep.rows||[]).map(r=>{
             const shared=(tx||[]).flatMap(t=>{
@@ -474,6 +491,7 @@ async function viewReport(el) {
     T('app_report',{p_year:S.y,p_month:S.m}),
     T('app_get_transactions',{p_year:S.y,p_month:S.m,p_unit:null})
   ]);
+  await reconcileReportTenantBalances(rep,Number(S.y)*100+Number(S.m));
   const expenseColumns=reportColumnsFromRows(rep.rows,reportTransactions,Number(S.y)*100+Number(S.m));
   el.innerHTML=`<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:20px;gap:12px;flex-wrap:wrap"><div><h1 style="margin:0">گزارش `+rep.month_name+` `+fa(rep.year)+`</h1></div><div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">`+ModirPeriodUi.periodPicker()+`<button class="btn lt" id="report-range-mode">گزارش بازه‌ای</button><button class="btn sf no-print" id="bale-btn">ارسال به بله 📤</button><button class="btn lt no-print" id="pr-btn">چاپ</button></div></div>
   <div class="tbl-wrap report-table-wrap" style="border-radius:16px;overflow-x:auto;border:1px solid #e5e9f0;background:#fff;width:100%;box-shadow:0 5px 18px rgba(35,45,80,.06)"><table style="width:max-content;min-width:100%;border-collapse:separate;border-spacing:0;font-size:14px;font-weight:600;text-align:center;direction:rtl;background:#fff"><thead><tr><th colspan="`+(7+expenseColumns.length)+`" style="background:#303b70;color:white;padding:13px;border:0;font-size:15px">گزارش `+rep.month_name+` ماه - `+fa(rep.year)+`/`+String(rep.month).padStart(2,'0')+`</th></tr><tr>`+['واحد','شارژ','قبض آب','قبض گاز','پس‌انداز',...expenseColumns.map(x=>x.title),'بدهی قبلی','جمع مبلغ قابل پرداخت'].map(x=>`<th style="background:#eef1f8;color:#394366;border:1px solid #cbd3df;padding:8px 6px;font-size:12px">`+esc(x)+`</th>`).join('')+`</tr></thead><tbody>`+(rep.rows||[]).map(r=>{
