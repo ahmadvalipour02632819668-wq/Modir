@@ -127,22 +127,49 @@ function billCard(r, rep) {
 }
 function reminderText(r, rep) {
   const b = billSummary(r);
-  const lines = [
-    `${S.building} - واحد ${r.unit_no}`,
-    `صورتحساب ${rep.month_name} ${rep.year}`,
-    `شارژ ماهانه: ${fmt(b.chg)} تومان`,
-    `سهم قبض آب: ${fmt(b.w)} تومان`,
-    `سهم قبض گاز: ${fmt(b.g)} تومان`,
-    `پس‌انداز: ${fmt(b.rep_amt)} تومان`
-  ];
-  if (b.park > 0) lines.push(`پارکینگ: ${fmt(b.park)} تومان`);
-  b.extraExpenses.forEach(x => {
-    if (Number(x.amount) > 0) lines.push(`${x.description || x.category_name || 'هزینه تسهیمی'}: ${fmt(x.amount)} تومان`);
-  });
-  lines.push(`بدهی قبلی: ${fmt(b.prev)} تومان`);
-  lines.push(`پرداختی این ماه: ${fmt(b.paid)} تومان`);
-  lines.push(`مانده قابل پرداخت: ${fmt(b.rem)} تومان`);
-  return lines.join('\\n');
+  const link = new URL('./', window.location.href);
+  link.searchParams.set('bill', '1');
+  link.searchParams.set('year', String(rep.year || S.y));
+  link.searchParams.set('month', String(rep.month || S.m));
+  return [
+    S.building + ' - واحد ' + fa(r.unit_no),
+    'صورتحساب ' + (rep.month_name || MONTHS[S.m - 1]) + ' ' + fa(rep.year || S.y),
+    'جمع بدهی قابل پرداخت: ' + fmt(b.rem) + ' تومان',
+    'مشاهده جزئیات (پس از ورود):',
+    link.href
+  ].join('\\n');
+}
+
+async function viewBill(el) {
+  const params = new URLSearchParams(window.location.search);
+  const year = Number(params.get('year'));
+  const month = Number(params.get('month'));
+  if (!Number.isInteger(year) || year < 1300 || year > 1500 || !Number.isInteger(month) || month < 1 || month > 12) {
+    el.innerHTML = '<div class="card">دوره صورتحساب نامعتبر است.</div>';
+    return;
+  }
+  const rep = await T('app_report', { p_year: year, p_month: month });
+  const rows = Array.isArray(rep?.rows) ? rep.rows : [];
+  // A shared URL never grants access to an account. Non-managers receive
+  // only the server-scoped own report; managers must match their own account.
+  const ownId = S.me?.account_id ?? S.me?.id;
+  const r = S.me?.is_admin
+    ? (ownId == null ? null : rows.find(row => String(row.account_id) === String(ownId)))
+    : rows[0];
+  if (!r) {
+    el.innerHTML = '<div class="card"><h2>صورتحساب شخصی در دسترس نیست</h2><p>این لینک فقط صورتحساب حساب واردشده را نمایش می‌دهد.</p></div>';
+    return;
+  }
+  if (!S.me?.is_admin) {
+    try {
+      const debts = await T('app_get_user_debts', { p_today_ym: year * 100 + month });
+      if (Array.isArray(debts)) r.debts = debts;
+    } catch (error) {
+      console.warn('Could not load personal bill debt details:', error);
+    }
+  }
+  el.innerHTML = '<h1>صورتحساب واحد ' + fa(r.unit_no) + '</h1><p class="sub">این صفحه فقط اطلاعات حساب شما را نمایش می‌دهد.</p>' + billCard(r, rep) + '<button class="btn lt sm" type="button" data-bill-home>بازگشت به داشبورد</button>';
+  $('[data-bill-home]', el)?.addEventListener('click', () => go('dash'));
 }
 
 function reqTable(list, admin, allowReopen = false) {
@@ -621,6 +648,7 @@ async function renderPollsInAnnouncements(el) {
   window.ModirDashboard = Object.freeze({
     reqTable,
     viewDash,
+    viewBill,
     renderPollsInAnnouncements
   });
 })(window);
