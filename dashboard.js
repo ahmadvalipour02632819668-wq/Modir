@@ -175,13 +175,17 @@ async function viewBill(el) {
     el.innerHTML = '<div class="card"><h2>صورتحساب شخصی در دسترس نیست</h2><p>این لینک فقط صورتحساب حساب واردشده را نمایش می‌دهد.</p></div>';
     return;
   }
-  if (!S.me?.is_admin) {
-    try {
+  try {
+    if (S.me?.is_admin) {
+      const accounts = await T('app_get_unit_account_debts_for_admin', { p_unit_no: Number(r.unit_no), p_today_ym: year * 100 + month });
+      const account = Array.isArray(accounts) ? accounts.find(a => String(a.account_id) === String(r.account_id)) : null;
+      if (account && Array.isArray(account.debts)) r.debts = account.debts;
+    } else {
       const debts = await T('app_get_user_debts', { p_today_ym: year * 100 + month });
       if (Array.isArray(debts)) r.debts = debts;
-    } catch (error) {
-      console.warn('Could not load personal bill debt details:', error);
     }
+  } catch (error) {
+    console.warn('Could not load personal bill debt details:', error);
   }
   el.innerHTML = '<h1>صورتحساب واحد ' + fa(r.unit_no) + '</h1><p class="sub">این صفحه فقط اطلاعات حساب شما را نمایش می‌دهد.</p>' + billCard(r, rep) + '<button class="btn lt sm" type="button" data-bill-home>بازگشت به داشبورد</button>';
   $('[data-bill-home]', el)?.addEventListener('click', () => go('dash'));
@@ -322,6 +326,7 @@ async function viewDash(el) {
   const residencyWarning = managerResidencyIssues.length ? `<div class="card" style="margin-bottom:16px;border-color:var(--danger);background:var(--bg)"><b style="color:var(--danger)">ثبت هرگونه تراکنش مالی تا تعیین تکلیف و تأیید تمام واحدها مسدود است.</b><p class="sub" style="margin:8px 0 0">واحدهای نیازمند اقدام: ${managerResidencyIssues.map(u=>(u.unit_no?'واحد '+fa(u.unit_no)+': ':'')+esc(u.residency_issue)).join(' · ')}</p><button class="btn sf sm" style="margin-top:10px" data-go="units">تعیین وضعیت واحدها</button></div>` : '';
   const missing = rep.missing_rates?.length ? `<div class="card" style="background:#fee2e2;color:#991b1b;margin-bottom:20px">مبالغ شارژ/پس‌انداز برای این ماه‌ها تعریف نشده: ${rep.missing_rates.map(fa).join('، ')}</div>` : '';
 
+  setBillExpensePeriod(rep, fundTransactions);
   if (!admin) {
     const r = rep.rows[0]; const reqs = residentRequests;
     el.innerHTML = `${ModirAccountUi.mustChangeBanner()}
