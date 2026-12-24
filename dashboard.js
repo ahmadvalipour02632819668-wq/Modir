@@ -11,9 +11,8 @@ function billSummary(r) {
   if (typeof rawExpenses === 'string') {
     try { rawExpenses = JSON.parse(rawExpenses); } catch (_) { rawExpenses = []; }
   }
-  const expenseItems = Array.isArray(rawExpenses)
-    ? rawExpenses
-    : Array.isArray(rawExpenses?.items) ? rawExpenses.items : [];
+  const allExpenseItems = Array.isArray(rawExpenses) ? rawExpenses : Array.isArray(rawExpenses?.items) ? rawExpenses.items : [];
+  const expenseItems = Array.isArray(r.billCurrentExpenseIds) ? allExpenseItems.filter(x => x.transaction_id != null && r.billCurrentExpenseIds.includes(String(x.transaction_id))) : [];
   const debts = Array.isArray(r.debts) ? r.debts : null;
   const incomingTransfers = (debts || []).filter(d => d.transferred_from_tenant === true);
   const tenantTransferRows = (debts || []).filter(d => Number(d.transferred_amount) > 0);
@@ -49,34 +48,16 @@ function billSummary(r) {
 function billCard(r, rep) {
   const { expenseItems, debts, incomingTransfers, tenantTransferRows, transferSum, isExpenseFor, displayExpenseItems, extraExpenses, chg, w, g, rep_amt, park, prev, paid, rem } = billSummary(r);
 
-  // Match Negin2: each bill category is settled only against payments recorded for that category.
+  const billPeriod = Number(rep.year || S.y) * 100 + Number(rep.month || S.m);
   const hasOutstanding = category => !!debts && debts.some(d =>
-    Number(d.amount) > 0 && (
+    Number(d.ym) === billPeriod && Number(d.amount) > 0 && (
       d.category === category ||
-      (String(d.category || '').startsWith('expense:') &&
-        expenseItems.some(x =>
-          String(x.transaction_id) === String(d.category).slice(8) &&
-          String(x.category_name || x.category || '').trim().toLowerCase() === category
-        ))
+      expenseItems.some(x => String(x.transaction_id) === String(d.category || '').slice(8) && isExpenseFor(x, category, category === 'water' ? ['آب'] : category === 'gas' ? ['گاز'] : category === 'charge' ? ['شارژ'] : ['پس‌انداز','تعمیر']))
     )
   );
-  const hasExpenseOutstanding = id => !!debts && debts.some(d =>
-    Number(d.amount) > 0 && d.category === 'expense:' + String(id)
-  );
-  // Fixed monthly obligations use fixed:<obligation_id>, not expense:<transaction_id>.
-  const hasFixedOutstanding = title => !!debts && debts.some(d =>
-    Number(d.amount) > 0 && String(d.category || '').startsWith('fixed:') &&
-    String(d.category_name || '').trim() === String(title || '').trim()
-  );
-  const categoryStatus = (amount, category, fallback) => {
-    // Match the monthly report: app_report's ok_* flags are authoritative
-    // for recurring categories. The debt list is only a fallback for older
-    // responses that do not include an explicit boolean status.
-    const settled = incomingTransfers.some(d => d.category === category)
-      ? false
-      : (typeof fallback === 'boolean' ? fallback : (debts ? !hasOutstanding(category) : false));
-    return settlementStatus(amount, settled);
-  };
+  const hasExpenseOutstanding = id => !!debts && debts.some(d => Number(d.ym) === billPeriod && Number(d.amount) > 0 && d.category === 'expense:' + String(id));
+  const hasFixedOutstanding = title => !!debts && debts.some(d => Number(d.ym) === billPeriod && Number(d.amount) > 0 && String(d.category || '').startsWith('fixed:') && String(d.category_name || '').trim() === String(title || '').trim());
+  const categoryStatus = (amount, category, fallback) => settlementStatus(amount, debts ? !hasOutstanding(category) : fallback === true);
   const chargeStatus = categoryStatus(chg, 'charge', r.ok_charge);
   const waterStatus = categoryStatus(w, 'water', r.ok_water);
   const gasStatus = categoryStatus(g, 'gas', r.ok_gas);
@@ -117,7 +98,7 @@ function billCard(r, rep) {
         <span>${repairStatus}</span>
       </div>
       ${park > 0 ? `<div style="display:flex;justify-content:space-between;align-items:center;padding:12px 0;border-bottom:1px dashed var(--line)"><span>اجاره پارکینگ: <b>${money(park)}</b> تومان</span><span>${parkingStatus}</span></div>` : ''}
-      ${extraSettlements.map(({item:x,transferred}) => { const outstanding = x.obligation_id != null ? hasFixedOutstanding(x.obligation_id) : (x.transaction_id == null && x.description ? hasFixedOutstanding(x.description) : hasExpenseOutstanding(x.transaction_id)); return `<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding:12px 0;border-bottom:1px dashed var(--line)"><span>${esc(x.description || x.category_name || 'هزینه تسهیمی')}: <b>${money(x.amount)}</b> تومان</span><span>${settlementStatus(x.amount, transferred ? false : (debts ? !outstanding : Number(r.remaining) <= 0))}</span></div>`; }).join('')}
+      ${extraSettlements.map(({item:x,transferred}) => { const outstanding = x.transaction_id != null ? hasExpenseOutstanding(x.transaction_id) : hasFixedOutstanding(x.description); return `<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding:12px 0;border-bottom:1px dashed var(--line)"><span>${esc(x.description || x.category_name || 'هزینه تسهیمی')}: <b>${money(x.amount)}</b> تومان</span><span>${settlementStatus(x.amount, transferred ? false : (debts ? !outstanding : false))}</span></div>`; }).join('')}
     </div>
     <div style="background:var(--bg);padding:20px 24px;display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:16px;border-top:1px solid var(--line)";color:#000">
       <div><small style="color:var(--muted);display:block">بدهی قبلی</small><b style="color:#000">${money(prev)}</b> <span style="color:#000">تومان</span></div>
@@ -140,6 +121,12 @@ function reminderText(r, rep) {
   ].join('\n');
 }
 
+function setBillExpensePeriod(rep, transactions) {
+  const ym = Number(rep.year || S.y) * 100 + Number(rep.month || S.m);
+  const ids = (transactions || []).filter(t => t.tx_type === 'هزینه' && Number(t.ym) === ym).map(t => String(t.id));
+  (rep.rows || []).forEach(row => { row.billCurrentExpenseIds = ids; });
+}
+
 async function viewBill(el) {
   const params = new URLSearchParams(window.location.search);
   const year = Number(params.get('year'));
@@ -148,7 +135,8 @@ async function viewBill(el) {
     el.innerHTML = '<div class="card">دوره صورتحساب نامعتبر است.</div>';
     return;
   }
-  const rep = await T('app_report', { p_year: year, p_month: month });
+  const [rep, billTransactions] = await Promise.all([T('app_report', { p_year: year, p_month: month }), T('app_get_transactions', { p_year: null, p_month: null, p_unit: null })]);
+  setBillExpensePeriod(rep, billTransactions);
   const rows = Array.isArray(rep?.rows) ? rep.rows : [];
   // A shared URL never grants access to an account. Non-managers receive
   // only the server-scoped own report; managers must match their own account.
@@ -291,9 +279,10 @@ async function viewDash(el) {
         : null;
     });
   } else {
-    [rep, residentRequests] = await Promise.all([
+    [rep, residentRequests, fundTransactions] = await Promise.all([
       T('app_report', { p_year: S.y, p_month: S.m }),
-      T('app_get_payment_requests')
+      T('app_get_payment_requests'),
+      T('app_get_transactions', { p_year: null, p_month: null, p_unit: null })
     ]);
     try {
       residentDebts = await T('app_get_user_debts', { p_today_ym: Number(S.y) * 100 + Number(S.m) });
@@ -330,6 +319,7 @@ async function viewDash(el) {
   const rows = rep.rows || [];
   const unitCredits = rows.reduce((sum, row) => sum + Math.max(0, -(Number(row.remaining) || 0)), 0);
   // Non-cash credit transfers are not part of the income ledger; approved payments already are.
+  setBillExpensePeriod(rep, fundTransactions);
   const nonCashCreditTransfers = (fundTransactions || [])
     .filter(tx => tx.tx_type === 'انتقال بستانکاری')
     .reduce((sum, tx) => sum + (Number(tx.amount) || 0), 0);
