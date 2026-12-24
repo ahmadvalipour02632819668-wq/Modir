@@ -360,6 +360,7 @@ async function renderShell(accountFromLogin = null) {
     window.addEventListener('resize', window.__modirResizeHandler);
   }
   if ('serviceWorker' in navigator && window.isSecureContext) window.ModirPush.getServiceWorker().catch(err => console.warn('Service worker registration failed:', err));
+  if (window.ModirBillLinkPending) { S.view = 'bill'; window.ModirBillLinkPending = false; }
   go(S.view);
   const avatarToken = S.token;
   T('app_profile_avatar_get').then(data => {
@@ -374,7 +375,7 @@ async function renderShell(accountFromLogin = null) {
 function go(v, isBackNavigation = false) {
   const views = {
     dash: ModirDashboard.viewDash, announcements: ModirCommunity.viewAnnouncements, 'neighbor-alerts': ModirCommunity.viewNeighborAlerts, requests: ModirCommunity.viewRequests, tx: ModirFinance.viewTx, pay: ModirCommunity.viewPay,
-    report: ModirFinance.viewReport, units: ModirManagement.viewUnits, rates: ModirManagement.viewRates, charge: ModirManagement.viewRates, settings: ModirManagement.viewSettings, sessions: ModirManagement.viewSessions, activity: ModirManagement.viewActivity, profile: ModirManagement.viewProfile, services: viewServices,
+    bill: ModirDashboard.viewBill, report: ModirFinance.viewReport, units: ModirManagement.viewUnits, rates: ModirManagement.viewRates, charge: ModirManagement.viewRates, settings: ModirManagement.viewSettings, sessions: ModirManagement.viewSessions, activity: ModirManagement.viewActivity, profile: ModirManagement.viewProfile, services: viewServices,
   };
   if (!views[v]) v = 'dash';
   S.view = v;
