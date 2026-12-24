@@ -36,6 +36,7 @@ function handleBackNavigation(event) {
 }
 
 window.addEventListener('popstate', handleBackNavigation);
+if (new URLSearchParams(window.location.search).get('bill') === '1') window.ModirBillLinkPending = true;
 ensureAppHistory();
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') { resetBackPress(); } });
 document.addEventListener('click', e => { if (!e.target.closest('.menu-dropdown')) { $('#main-menu')?.classList.remove('show'); } });
