@@ -137,7 +137,7 @@ function reminderText(r, rep) {
     'جمع بدهی قابل پرداخت: ' + fmt(b.rem) + ' تومان',
     'مشاهده جزئیات (پس از ورود):',
     link.href
-  ].join('\\n');
+  ].join('\n');
 }
 
 async function viewBill(el) {
