@@ -17,14 +17,13 @@ function billSummary(r) {
   const currentDebts = (debts || []).filter(d => Number(d.ym) === billPeriod && Number(d.amount) > 0);
   const ownCurrentDebts = currentDebts.filter(d => !(r.occupancy === 'مستأجر' && d.transferred_from_tenant === true));
   const txExpenses = Array.isArray(r.billExpenseItems) ? r.billExpenseItems : [];
-  const expenseItems = txExpenses.length ? txExpenses : allExpenseItems.filter(x =>
-    x.transaction_id != null && Array.isArray(r.billCurrentExpenseIds) && r.billCurrentExpenseIds.includes(String(x.transaction_id))
-  );
+  // Only expenses attached to a transaction in this period are billable.
+  const expenseItems = txExpenses;
   const incomingTransfers = (debts || []).filter(d => d.transferred_from_tenant === true);
   const tenantTransferRows = (debts || []).filter(d => Number(d.transferred_amount) > 0);
   const transferSum = (items, category) => items.filter(d => d.category === category).reduce((n,d) => n + Number(d.transferred_amount || d.amount || 0), 0);
   const isExpenseFor = (x, category, words) => {
-    const key = String(x.category_name ?? x.category ?? '').trim().toLowerCase();
+    const key = String(x.category ?? x.category_name ?? '').trim().toLowerCase();
     if (category === 'repair') return key === 'repair';
     return key === category || words.some(word => String(x.description || '').includes(word));
   };
@@ -32,7 +31,7 @@ function billSummary(r) {
   const displayExpenseItems = expenseItems.map(x => ({ ...x, amount: Math.max(0, (Number(x.amount) || 0) - transferForExpense(x.transaction_id)) }));
   const sumExpense = (category, words) => displayExpenseItems.filter(x => isExpenseFor(x, category, words)).reduce((sum,x) => sum + (Number(x.amount) || 0), 0);
   const chargeExpense = sumExpense('charge', ['شارژ']);
-  const waterExpense = Math.max(Number(r.water_expense) || 0, sumExpense('water', ['آب']));
+  const waterExpense = sumExpense('water', ['آب']);
   const gasExpense = sumExpense('gas', ['گاز']);
   const repairExpense = sumExpense('repair', ['پس‌انداز', 'تعمیر']);
   const chg = (Number(r.charge) || 0) + chargeExpense;
@@ -62,21 +61,32 @@ function billCard(r, rep) {
   const { expenseItems, debts, ownCurrentDebts, incomingTransfers, tenantTransferRows, transferSum, isExpenseFor, displayExpenseItems, extraExpenses, chg, w, g, rep_amt, park, prev, paid, rem } = billSummary(r);
 
   const billPeriod = Number(rep.year || S.y) * 100 + Number(rep.month || S.m);
-  const hasExpenseOutstanding = id => ownCurrentDebts.some(d => d.category === 'expense:' + String(id));
-  const hasFixedOutstanding = title => ownCurrentDebts.some(d => String(d.category || '').startsWith('fixed:') && String(d.category_name || '').trim() === String(title || '').trim());
-  const hasOutstanding = category => ownCurrentDebts.some(d =>
-    d.category === category || expenseItems.some(x =>
-      x.transaction_id != null && d.category === 'expense:' + String(x.transaction_id) &&
-      isExpenseFor(x, category, category === 'water' ? ['آب'] : category === 'gas' ? ['گاز'] : category === 'charge' ? ['شارژ'] : ['پس‌انداز','تعمیر'])
-    )
-  );
-  const categoryStatus = (amount, category, fallback) => settlementStatus(amount, debts ? !hasOutstanding(category) : fallback === true);
-  const chargeStatus = categoryStatus(chg, 'charge', r.ok_charge);
-  const waterStatus = categoryStatus(w, 'water', r.ok_water);
-  const gasStatus = categoryStatus(g, 'gas', r.ok_gas);
-  const repairStatus = categoryStatus(rep_amt, 'repair', r.ok_repair);
-  const parkingStatus = categoryStatus(park, 'parking', r.ok_parking);
-  const extraSettlements = extraExpenses.map(item => ({ item, outstanding: item.transaction_id != null ? hasExpenseOutstanding(item.transaction_id) : hasFixedOutstanding(item.description || item.category_name) }));
+  // Match account obligations, not the manager's payment of the building bill.
+  const ownDebts = (debts || []).filter(d => !(r.occupancy === 'مستأجر' && d.transferred_from_tenant === true));
+  const exactExpenseDebt = id => ownDebts.filter(d => d.category === 'expense:' + String(id));
+  const currentCategoryDebt = category => ownDebts.filter(d => Number(d.ym) === billPeriod && d.category === category);
+  const outstanding = list => list.some(d => Number(d.amount) > 0);
+  const verified = list => Array.isArray(debts) && list.length > 0;
+  const categoryDebts = category => {
+    const direct = currentCategoryDebt(category);
+    const shared = expenseItems.filter(x => isExpenseFor(x, category, category === 'water' ? ['آب'] : category === 'gas' ? ['گاز'] : category === 'charge' ? ['شارژ'] : ['پس‌انداز','تعمیر'])).flatMap(x => exactExpenseDebt(x.transaction_id));
+    return [...direct, ...shared];
+  };
+  const unknownStatus = '<span class="chip pd">وضعیت پرداخت نامشخص</span>';
+  const categoryStatus = (amount, category) => {
+    if (!(Number(amount) > 0)) return settlementStatus(amount, false);
+    const matches = categoryDebts(category);
+    return verified(matches) ? settlementStatus(amount, !outstanding(matches)) : unknownStatus;
+  };
+  const chargeStatus = categoryStatus(chg, 'charge');
+  const waterStatus = categoryStatus(w, 'water');
+  const gasStatus = categoryStatus(g, 'gas');
+  const repairStatus = categoryStatus(rep_amt, 'repair');
+  const parkingStatus = categoryStatus(park, 'parking');
+  const extraSettlements = extraExpenses.map(item => {
+    const matches = item.transaction_id != null ? exactExpenseDebt(item.transaction_id) : ownDebts.filter(d => Number(d.ym) === billPeriod && String(d.category || '').startsWith('fixed:') && String(d.category_name || '').trim() === String(item.description || item.category_name || '').trim());
+    return { item, status: verified(matches) ? settlementStatus(item.amount, !outstanding(matches)) : unknownStatus };
+  });
 
   return `
   <div class="card" style="padding:0;overflow:hidden">
@@ -107,7 +117,7 @@ function billCard(r, rep) {
         <span>${repairStatus}</span>
       </div>
       ${park > 0 ? `<div style="display:flex;justify-content:space-between;align-items:center;padding:12px 0;border-bottom:1px dashed var(--line)"><span>اجاره پارکینگ: <b>${money(park)}</b> تومان</span><span>${parkingStatus}</span></div>` : ''}
-      ${extraSettlements.map(({item:x,outstanding}) => `<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding:12px 0;border-bottom:1px dashed var(--line)"><span>${esc(x.description || x.category_name || 'هزینه تسهیمی')}: <b>${money(x.amount)}</b> تومان</span><span>${settlementStatus(x.amount, debts ? !outstanding : false)}</span></div>`).join('')}
+      ${extraSettlements.map(({item:x,status}) => `<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding:12px 0;border-bottom:1px dashed var(--line)"><span>${esc(x.description || x.category_name || 'هزینه تسهیمی')}: <b>${money(x.amount)}</b> تومان</span><span>${status}</span></div>`).join('')}
     </div>
     <div style="background:var(--bg);padding:20px 24px;display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:16px;border-top:1px solid var(--line)";color:#000">
       <div><small style="color:var(--muted);display:block">بدهی قبلی</small><b style="color:#000">${money(prev)}</b> <span style="color:#000">تومان</span></div>
@@ -146,8 +156,10 @@ function setBillExpensePeriod(rep, transactions) {
     const reportItems = Array.isArray(raw) ? raw : Array.isArray(raw?.items) ? raw.items : [];
     row.billExpenseItems = currentTx.flatMap(t => {
       const reportItem = reportItems.find(x => String(x.transaction_id) === String(t.id));
-      const share = parseShares(t.expense_shares).find(x => String(x.account_id) === String(row.account_id));
-      if (!share && !reportItem) return [];
+      const shares = parseShares(t.expense_shares);
+      const share = shares.find(x => x.account_id != null && row.account_id != null && String(x.account_id) === String(row.account_id));
+      // A supplied allocation list is authoritative for account ownership.
+      if ((shares.length && !share) || (!share && !reportItem)) return [];
       const amount = share ? Number(share.amount) || 0 : Number(reportItem.amount) || 0;
       return amount > 0 ? [{ ...reportItem, transaction_id: t.id, category: t.category || reportItem?.category, description: t.description || reportItem?.description, amount }] : [];
     });
