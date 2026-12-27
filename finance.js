@@ -288,11 +288,9 @@ function reportPaymentStatus(baseAmount, category, sharedItems, transactions, ro
   // offset by recurring-category credit.
   const baseCredit = Math.min(base, Math.max(0, Number(creditOffsets?.[category]) || 0));
   const effectiveBaseDue = Math.max(0, base - baseCredit);
-  const dbStatus = row?.['ok_' + category];
-  // When the database supplies an explicit status, it is authoritative.
-  // In particular, a transferred debt must remain unpaid even if an older
-  // payment in the same category would otherwise cover the combined amount.
-  const baseComplete = typeof dbStatus === 'boolean' ? dbStatus : basePaid >= effectiveBaseDue;
+  // A positive account balance cannot be overridden by a stale category flag.
+  // Require category-specific ledger coverage (including explicitly allocated credit).
+  const baseComplete = basePaid >= effectiveBaseDue;
   const sharedComplete = shared.every(item => {
     const due = Math.max(0, Number(item.amount) || 0);
     const credit = Math.max(0, Number(creditOffsets?.shared?.[String(item.id)]) || 0);
