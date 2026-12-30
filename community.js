@@ -693,7 +693,7 @@ async function approveBatchModal(items) {
     <p class="sub">${esc(requests[0].full_name || '')} · ${requests.length} مورد · جمع ${fmt(total)} تومان</p>
     ${requests.map((p,i) => `<div class="card" style="margin:10px 0;padding:12px;background:var(--bg)">
       <b>${esc(label(p))} · ${MONTHS[Number(p.month)-1]} ${fa(p.year)}</b>
-      <div style="font-size:18px;font-weight:900;margin:6px 0">${fmt(p.amount)} تومان</div>
+      <label class="f">مبلغ درخواستی / مبلغ تأیید (تومان)<input data-batch-amount="${i}" value="${fmt(p.amount)}" inputmode="numeric"></label>
       ${p.receipt_image ? `<details><summary style="cursor:pointer">مشاهده تصویر فیش</summary><img src="${esc(p.receipt_image)}" style="max-width:100%;max-height:180px;border-radius:10px;margin-top:8px"></details>` : ''}
       <label class="f">نتیجه بررسی
         <select data-batch-choice="${i}"><option value="">بدون تصمیم</option><option value="approve">تأیید این مورد</option><option value="reject">رد این مورد</option></select>
@@ -714,19 +714,20 @@ async function approveBatchModal(items) {
     if (button.disabled) return;
     const decisions = requests.map((p,i) => ({
       p, choice: m.querySelector('[data-batch-choice="' + i + '"]')?.value || '',
+      amount: toNum(m.querySelector('[data-batch-amount="' + i + '"]')?.value || 0),
       reason: (m.querySelector('[data-batch-reason="' + i + '"]')?.value || '').trim()
     })).filter(x => x.choice);
     if (!decisions.length) { toast('برای ثبت، حداقل یک مورد را تأیید یا رد کنید', true); return; }
-    const invalid = decisions.find(x => x.choice === 'reject' && x.reason.length < 5);
-    if (invalid) { toast('برای هر مورد ردشده، دلیل حداقل ۵ نویسه‌ای وارد کنید', true); return; }
+    const invalid = decisions.find(x => (x.choice === 'reject' && x.reason.length < 5) || (x.choice === 'approve' && (x.amount <= 0 || x.amount > Number(x.p.amount))));
+    if (invalid) { toast(invalid.choice === 'reject' ? 'برای هر مورد ردشده، دلیل حداقل ۵ نویسه‌ای وارد کنید' : 'مبلغ تأیید باید بیشتر از صفر و حداکثر برابر مبلغ درخواستی باشد', true); return; }
     button.disabled = true; button.textContent = 'در حال ثبت نتایج...';
     const outcomes = [];
     for (const d of decisions) {
       try {
         if (d.choice === 'approve') {
-          await T('app_admin_review_payment', { p_id: d.p.id, p_approve: true, p_amount: Number(d.p.amount), p_admin_note: '' });
+          await T('app_admin_review_payment', { p_id: d.p.id, p_approve: true, p_amount: d.amount, p_admin_note: '' });
           await window.ModirPush.send('payment_reviewed', 'پرداخت شما تأیید شد', 'پرداخت ' + fmt(d.p.amount) + ' تومان تأیید شد.', d.p.account_id);
-          outcomes.push(`✅ ${label(d.p)}: ${fmt(d.p.amount)} تومان تأیید شد`);
+          outcomes.push(`✅ ${label(d.p)}: ${fmt(d.amount)} تومان تأیید شد`);
         } else {
           await T('app_admin_review_payment', { p_id: d.p.id, p_approve: false, p_admin_note: d.reason });
           await window.ModirPush.send('payment_reviewed', 'نتیجه بررسی پرداخت', 'پرداخت شما رد شد. ' + d.reason, d.p.account_id);
