@@ -375,7 +375,7 @@ async function renderShell(accountFromLogin = null) {
 function go(v, isBackNavigation = false) {
   const views = {
     dash: ModirDashboard.viewDash, announcements: ModirCommunity.viewAnnouncements, 'neighbor-alerts': ModirCommunity.viewNeighborAlerts, requests: ModirCommunity.viewRequests, tx: ModirFinance.viewTx, pay: ModirCommunity.viewPay,
-    bill: ModirDashboard.viewBill, report: ModirFinance.viewReport, units: ModirManagement.viewUnits, rates: ModirManagement.viewRates, charge: ModirManagement.viewRates, settings: ModirManagement.viewSettings, sessions: ModirManagement.viewSessions, activity: ModirManagement.viewActivity, profile: ModirManagement.viewProfile, services: viewServices,
+    bill: ModirDashboard.viewBill, report: ModirFinance.viewReport, units: ModirManagement.viewUnits, rates: ModirManagement.viewRates, charge: ModirManagement.viewRates, settings: ModirManagement.viewSettings, sessions: ModirManagement.viewSessions, activity: ModirManagement.viewActivity, profile: ModirManagement.viewProfile, services: viewServices, 'building-services': window.ModirServiceContacts.view,
   };
   if (!views[v]) v = 'dash';
   S.view = v;
