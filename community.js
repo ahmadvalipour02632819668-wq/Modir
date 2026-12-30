@@ -695,9 +695,12 @@ async function approveBatchModal(items) {
       <b>${esc(label(p))} · ${MONTHS[Number(p.month)-1]} ${fa(p.year)}</b>
       <label class="f">مبلغ درخواستی / مبلغ تأیید (تومان)<input data-batch-amount="${i}" value="${fmt(p.amount)}" inputmode="numeric"></label>
       ${p.receipt_image ? `<details><summary style="cursor:pointer">مشاهده تصویر فیش</summary><img src="${esc(p.receipt_image)}" style="max-width:100%;max-height:180px;border-radius:10px;margin-top:8px"></details>` : ''}
-      <label class="f">نتیجه بررسی
-        <select data-batch-choice="${i}"><option value="">بدون تصمیم</option><option value="approve">تأیید این مورد</option><option value="reject">رد این مورد</option></select>
-      </label>
+      <div class="f"><b>نتیجه بررسی</b>
+        <div style="display:flex;gap:18px;flex-wrap:wrap;margin-top:8px">
+          <label><input type="radio" name="batch-choice-${i}" value="approve"> تأیید</label>
+          <label><input type="radio" name="batch-choice-${i}" value="reject"> رد</label>
+        </div>
+      </div>
       <label class="f" data-batch-reason-wrap="${i}" style="display:none">دلیل رد این مورد
         <input data-batch-reason="${i}" placeholder="دلیل رد را بنویسید">
       </label>
@@ -705,19 +708,23 @@ async function approveBatchModal(items) {
     <div id="batch-review-error" class="hidden" style="color:var(--danger);margin:10px 0"></div>
     <button class="btn sf" id="batch-review-submit" style="width:100%">ثبت نتایج انتخاب‌شده و ارسال یک پیام</button>`);
   requests.forEach((p,i) => {
-    const select = m.querySelector('[data-batch-choice="' + i + '"]');
+    const radios = m.querySelectorAll('input[name="batch-choice-' + i + '"]');
     const wrap = m.querySelector('[data-batch-reason-wrap="' + i + '"]');
-    select?.addEventListener('change', () => { if (wrap) wrap.style.display = select.value === 'reject' ? '' : 'none'; });
+    radios.forEach(radio => radio.addEventListener('change', () => {
+      const selected = m.querySelector('input[name="batch-choice-' + i + '"]:checked');
+      if (wrap) wrap.style.display = selected?.value === 'reject' ? '' : 'none';
+    }));
   });
   m.querySelector('#batch-review-submit')?.addEventListener('click', async e => {
     const button = e.currentTarget;
     if (button.disabled) return;
     const decisions = requests.map((p,i) => ({
-      p, choice: m.querySelector('[data-batch-choice="' + i + '"]')?.value || '',
+      p, choice: m.querySelector('input[name="batch-choice-' + i + '"]:checked')?.value || '',
       amount: toNum(m.querySelector('[data-batch-amount="' + i + '"]')?.value || 0),
       reason: (m.querySelector('[data-batch-reason="' + i + '"]')?.value || '').trim()
-    })).filter(x => x.choice);
-    if (!decisions.length) { toast('برای ثبت، حداقل یک مورد را تأیید یا رد کنید', true); return; }
+    }));
+    const undecided = decisions.find(x => !x.choice);
+    if (undecided) { toast('برای همه موارد، تأیید یا رد را انتخاب کنید', true); return; }
     const invalid = decisions.find(x => (x.choice === 'reject' && x.reason.length < 5) || (x.choice === 'approve' && (x.amount <= 0 || x.amount > Number(x.p.amount))));
     if (invalid) { toast(invalid.choice === 'reject' ? 'برای هر مورد ردشده، دلیل حداقل ۵ نویسه‌ای وارد کنید' : 'مبلغ تأیید باید بیشتر از صفر و حداکثر برابر مبلغ درخواستی باشد', true); return; }
     button.disabled = true; button.textContent = 'در حال ثبت نتایج...';
