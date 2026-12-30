@@ -35,7 +35,7 @@ const modules = [
   "navigation.js",
 ];
 
-if (!index.includes("./community.js?v=14")) fail("community.js cache version must match the current modal API");
+if (!index.includes("./community.js?v=15")) fail("community.js cache version must match the current modal API");
 if (!index.includes('href="./app.css?v=3&release=20261204"')) fail("index.html must load the current app.css asset with the current release cache key");
 if (index.includes("./app.js")) fail("obsolete monolithic app.js reference remains");
 if (!index.includes("./finance.js?v=36&release=20261227")) fail("finance.js cache version must match the current finance code");
