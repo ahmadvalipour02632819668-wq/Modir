@@ -277,7 +277,7 @@ async function viewServices(el) {
   const a = S.me?.is_admin;
   const groups = [
     ['امور مالی', ['tx', 'pay', 'report']],
-    ['ساختمان و ساکنین', ['units', 'announcements', 'neighbor-alerts', 'requests']],
+    ['ساختمان و ساکنین', ['units', 'building-services', 'announcements', 'neighbor-alerts', 'requests']],
     [a ? 'مدیریت سامانه' : 'حساب کاربری', ['settings']],
   ];
   el.innerHTML = groups.map(([t, keys]) => {
