@@ -594,7 +594,7 @@ function replyModal(r) {
           const cb = $('.debt-check', row);
           const amtInp = $('.debt-amount', row);
           const amount = toNum(amtInp.value);
-          if (cb.checked && amount > 0) selectedDebts.push({ ym: cb.value, category: cb.dataset.category, amount });
+          if (cb.checked && amount > 0) selectedDebts.push({ ym: cb.value, category: cb.dataset.category, category_name: row.querySelector('span')?.textContent?.trim() || (CATS[cb.dataset.category] || cb.dataset.category), amount });
         });
         if (selectedDebts.length === 0) throw new Error('لطفاً حداقل یک بدهی را انتخاب کنید');
 
@@ -615,7 +615,8 @@ function replyModal(r) {
             });
           }
         }
-        window.ModirBale.send(`💸 پرداخت جدید (بر اساس بدهی):\n\n👤 واحد ${selectedUnit} - ${isAdmin ? (selectedAccount?.full_name || selectedAccount?.occupancy || '') : S.me.full_name}\n💰 مبلغ: ${fmt(totalAmount)} تومان`, base64Image);
+        const detailLines = selectedDebts.map(d => `☑ ${d.category_name}: ${fmt(d.amount)} تومان (${MONTHS[(Number(d.ym)%100)-1]} ${Math.floor(Number(d.ym)/100)})`).join('\n');
+        await window.ModirBale.send(`💸 ثبت پرداخت جدید\n\n👤 واحد ${selectedUnit} - ${isAdmin ? (selectedAccount?.full_name || selectedAccount?.occupancy || '') : S.me.full_name}\n\n${detailLines}\n\n💰 جمع کل پرداخت ثبت‌شده: ${fmt(totalAmount)} تومان`, base64Image);
       } else {
         const res = await T('app_process_payment_fifo', {
           p_total_amount: totalAmount, p_pay_date: $('#pf-d', m).value, p_ref_code: $('#pf-r', m).value,
@@ -647,12 +648,120 @@ function replyModal(r) {
     }
   });
 }
-  async function viewPay(el) {
+  function paymentRequestGroups(items) {
+  const sorted = [...(items || [])].sort((a,b) => new Date(a.created_at || 0) - new Date(b.created_at || 0));
+  const groups = [];
+  for (const p of sorted) {
+    const signature = [p.account_id || '', p.unit_no || '', p.year || '', p.month || '', p.pay_date || '', p.ref_code || '', p.receipt_image ? 'receipt' : '', p.note || ''].join('|');
+    const stamp = new Date(p.created_at || 0).getTime();
+    let group = groups.find(g => g.signature === signature && Math.abs(stamp - g.lastStamp) <= 120000);
+    if (!group) { group = { signature, lastStamp: stamp, items: [] }; groups.push(group); }
+    group.items.push(p); group.lastStamp = Math.max(group.lastStamp, stamp);
+  }
+  return groups.map(g => g.items).sort((a,b) => new Date(b[0]?.created_at || 0) - new Date(a[0]?.created_at || 0));
+}
+async function approveBatchModal(items) {
+  const requests = (items || []).filter(p => p.status === 'pending');
+  if (!requests.length) return;
+  let expenseNames = {};
+  const needsExpenseNames = requests.some(p => String(p.category || '').startsWith('expense:'));
+  if (needsExpenseNames) {
+    const years = [...new Set(requests.map(p => Number(p.year)))];
+    for (const year of years) {
+      const monthGroups = [...new Set(requests.filter(p => Number(p.year) === year).map(p => Number(p.month)))];
+      for (const month of monthGroups) {
+        try {
+          const report = await T('app_report', { p_year: year, p_month: month });
+          for (const row of (report?.rows || [])) {
+            if (String(row.account_id || '') !== String(requests[0].account_id || '')) continue;
+            let expenses = row.expenses;
+            if (typeof expenses === 'string') { try { expenses = JSON.parse(expenses); } catch (_) { expenses = []; } }
+            if (!Array.isArray(expenses)) continue;
+            for (const x of expenses) {
+              const id = String(x.transaction_id ?? x.expense_id ?? x.id ?? '');
+              const title = String(x.description || x.title || x.category_name || '').trim();
+              if (id && title) expenseNames['expense:' + id] = title;
+            }
+          }
+        } catch (e) { console.warn('Could not resolve grouped payment expense names:', e); }
+      }
+    }
+  }
+  const label = p => expenseNames[p.category] || CATS[p.category] || (String(p.category || '').startsWith('expense:') ? 'هزینه ثبت‌شده' : String(p.category || 'پرداخت'));
+  const total = requests.reduce((n,p) => n + (Number(p.amount) || 0), 0);
+  const m = window.ModirModal.open(`<h2>بررسی یکجای پرداخت‌های واحد ${fa(requests[0].unit_no)}</h2>
+    <p class="sub">${esc(requests[0].full_name || '')} · ${requests.length} مورد · جمع ${fmt(total)} تومان</p>
+    ${requests.map((p,i) => `<div class="card" style="margin:10px 0;padding:12px;background:var(--bg)">
+      <b>${esc(label(p))} · ${MONTHS[Number(p.month)-1]} ${fa(p.year)}</b>
+      <div style="font-size:18px;font-weight:900;margin:6px 0">${fmt(p.amount)} تومان</div>
+      ${p.receipt_image ? `<details><summary style="cursor:pointer">مشاهده تصویر فیش</summary><img src="${esc(p.receipt_image)}" style="max-width:100%;max-height:180px;border-radius:10px;margin-top:8px"></details>` : ''}
+      <label class="f">نتیجه بررسی
+        <select data-batch-choice="${i}"><option value="">بدون تصمیم</option><option value="approve">تأیید این مورد</option><option value="reject">رد این مورد</option></select>
+      </label>
+      <label class="f" data-batch-reason-wrap="${i}" style="display:none">دلیل رد این مورد
+        <input data-batch-reason="${i}" placeholder="دلیل رد را بنویسید">
+      </label>
+    </div>`).join('')}
+    <div id="batch-review-error" class="hidden" style="color:var(--danger);margin:10px 0"></div>
+    <button class="btn sf" id="batch-review-submit" style="width:100%">ثبت نتایج انتخاب‌شده و ارسال یک پیام</button>`);
+  requests.forEach((p,i) => {
+    const select = m.querySelector('[data-batch-choice="' + i + '"]');
+    const wrap = m.querySelector('[data-batch-reason-wrap="' + i + '"]');
+    select?.addEventListener('change', () => { if (wrap) wrap.style.display = select.value === 'reject' ? '' : 'none'; });
+  });
+  m.querySelector('#batch-review-submit')?.addEventListener('click', async e => {
+    const button = e.currentTarget;
+    if (button.disabled) return;
+    const decisions = requests.map((p,i) => ({
+      p, choice: m.querySelector('[data-batch-choice="' + i + '"]')?.value || '',
+      reason: (m.querySelector('[data-batch-reason="' + i + '"]')?.value || '').trim()
+    })).filter(x => x.choice);
+    if (!decisions.length) { toast('برای ثبت، حداقل یک مورد را تأیید یا رد کنید', true); return; }
+    const invalid = decisions.find(x => x.choice === 'reject' && x.reason.length < 5);
+    if (invalid) { toast('برای هر مورد ردشده، دلیل حداقل ۵ نویسه‌ای وارد کنید', true); return; }
+    button.disabled = true; button.textContent = 'در حال ثبت نتایج...';
+    const outcomes = [];
+    for (const d of decisions) {
+      try {
+        if (d.choice === 'approve') {
+          await T('app_admin_review_payment', { p_id: d.p.id, p_approve: true, p_amount: Number(d.p.amount), p_admin_note: '' });
+          await window.ModirPush.send('payment_reviewed', 'پرداخت شما تأیید شد', 'پرداخت ' + fmt(d.p.amount) + ' تومان تأیید شد.', d.p.account_id);
+          outcomes.push(`✅ ${label(d.p)}: ${fmt(d.p.amount)} تومان تأیید شد`);
+        } else {
+          await T('app_admin_review_payment', { p_id: d.p.id, p_approve: false, p_admin_note: d.reason });
+          await window.ModirPush.send('payment_reviewed', 'نتیجه بررسی پرداخت', 'پرداخت شما رد شد. ' + d.reason, d.p.account_id);
+          outcomes.push(`❌ ${label(d.p)}: ${fmt(d.p.amount)} تومان رد شد؛ دلیل: ${d.reason}`);
+        }
+      } catch (err) {
+        outcomes.push(`⚠️ ${label(d.p)}: ثبت نتیجه ناموفق بود (${err?.message || 'خطا'})`);
+      }
+    }
+    const summary = `📋 نتیجه بررسی پرداخت‌های واحد ${requests[0].unit_no}\n👤 ${requests[0].full_name || ''}\n\n${outcomes.join('\n')}\n\n💰 جمع درخواست‌ها: ${fmt(total)} تومان`;
+    try { await window.ModirBale.send(summary); } catch (err) { console.warn('Grouped Bale review notification failed:', err); }
+    window.ModirModal.close(m);
+    toast('نتایج موارد انتخاب‌شده ثبت شد');
+    go('pay');
+  });
+}
+async function viewPay(el) {
   ModirAlertUi.markAlertPrefixSeen('payment:');
-  const admin = S.me.is_admin; const rawList = await T('app_get_payment_requests'); const list = Array.isArray(rawList) ? rawList : []; const pending = list.filter(p => p.status === 'pending');
-  el.innerHTML = `<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:24px;gap:12px;flex-wrap:wrap"><div><h1>${admin ? 'بررسی پرداخت‌ها' : 'پرداخت بدهی'}</h1><p class="sub" style="margin:0">${admin ? 'پرداخت‌های منتظر تایید شما' : 'پرداخت خود را ثبت کنید.'}</p></div>${admin ? '' : '<button class="btn sf" id="np">ثبت پرداخت جدید</button>'}</div>${admin ? `<h2>منتظر تایید (${fa(pending.length)})</h2>${ModirDashboard.reqTable(pending, true)}<h2 style="margin-top:28px">سابقه</h2>${ModirDashboard.reqTable(list.filter(p => p.status !== 'pending'), true, true)}` : ModirDashboard.reqTable(list, false)}`;
+  const admin = S.me.is_admin;
+  const rawList = await T('app_get_payment_requests');
+  const list = Array.isArray(rawList) ? rawList : [];
+  const pending = list.filter(p => p.status === 'pending');
+  const groups = paymentRequestGroups(pending);
+  const historyGroups = paymentRequestGroups(list.filter(p => p.status !== 'pending'));
+  const renderGroups = (items, isPending) => !items.length ? '<p class="sub">موردی نیست</p>' : items.map((group,i) => {
+    const sum = group.reduce((n,p) => n + (Number(p.amount) || 0), 0);
+    const lines = group.map(p => `<div style="display:flex;justify-content:space-between;gap:8px;padding:4px 0"><span>${esc(CATS[p.category] || (String(p.category || '').startsWith('expense:') ? 'هزینه ثبت‌شده' : p.category || 'پرداخت'))}</span><b>${fmt(p.amount)} تومان</b></div>`).join('');
+    return `<div class="card" style="margin:10px 0;padding:14px"><div style="display:flex;justify-content:space-between;gap:8px;align-items:center"><b>واحد ${fa(group[0].unit_no)} · ${esc(group[0].full_name || '')}</b><span class="chip ${isPending ? 'pd' : group.every(p => p.status === 'approved') ? 'ok' : 'no'}">${isPending ? 'منتظر بررسی' : group.every(p => p.status === 'approved') ? 'تأیید شده' : 'دارای نتیجه بررسی'}</span></div><div class="sub" style="margin:4px 0 8px">${MONTHS[Number(group[0].month)-1]} ${fa(group[0].year)} · ${group.length} مورد</div>${lines}<div style="border-top:1px solid var(--line);padding-top:8px;margin-top:6px;font-weight:900">جمع کل: ${fmt(sum)} تومان</div>${isPending ? `<button class="btn sf" data-review-group="${i}" style="width:100%;margin-top:10px">بررسی یکجای موارد</button>` : ''}</div>`;
+  }).join('');
+  el.innerHTML = `<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:24px;gap:12px;flex-wrap:wrap"><div><h1>${admin ? 'بررسی پرداخت‌ها' : 'پرداخت بدهی'}</h1><p class="sub" style="margin:0">${admin ? 'موارد هر ثبت پرداخت به‌صورت یکجا نمایش داده می‌شوند.' : 'پرداخت خود را ثبت کنید.'}</p></div>${admin ? '' : '<button class="btn sf" id="np">ثبت پرداخت جدید</button>'}</div>${admin ? `<h2>منتظر تأیید (${fa(pending.length)} مورد در ${fa(groups.length)} درخواست)</h2>${renderGroups(groups,true)}<h2 style="margin-top:28px">سابقه</h2>${renderGroups(historyGroups,false)}` : ModirDashboard.reqTable(list, false)}`;
   $('#np')?.addEventListener('click', async () => { const rep = await T('app_report', { p_year: S.y, p_month: S.m }); const r = rep.rows[0]; payModal(r); });
-  document.querySelectorAll('[data-ap]').forEach(b => b.addEventListener('click', () => { const request = list.find(p => String(p.id) === b.dataset.ap); if (request) approveModal(request); }));
+  el.querySelectorAll('[data-review-group]').forEach(b => b.addEventListener('click', () => {
+    const group = groups[Number(b.dataset.reviewGroup)];
+    if (group) approveBatchModal(group);
+  }));
   document.querySelectorAll('[data-reopen-payment]').forEach(b => b.addEventListener('click', async () => {
     const request = list.find(p => String(p.id) === b.dataset.reopenPayment);
     if (!request || request.status !== 'approved') return;
